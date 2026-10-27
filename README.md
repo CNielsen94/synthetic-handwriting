@@ -52,6 +52,27 @@ What it does per letter:
 
 To use your own generator instead, write JSONL in the format below.
 
+### Without an API key: Claude Code sub-agents
+
+`santa_letters.jobqueue` splits profiles into small jobs (one letter each by
+default), so a small model never juggles many different letters at once. A
+Claude Code session acts as the orchestrator and runs a few Haiku sub-agents
+at a time, each writing only its job's reply file:
+
+```bash
+uv run python -m santa_letters.jobqueue prepare --profiles profiles.jsonl --dir run1   # [--per-job 1]
+uv run python -m santa_letters.jobqueue pending --dir run1          # jobs still to do
+uv run python -m santa_letters.jobqueue agent-prompt --dir run1 --job job_0003   # text for one sub-agent
+uv run python -m santa_letters.jobqueue collect --dir run1 --out letters.jsonl
+```
+
+Loop until `pending` is empty: dispatch one sub-agent per pending job with
+the `agent-prompt` text (e.g. four at a time), then `collect`, which
+validates every reply with the same checks as `generate` and appends the
+valid letters. A rejected reply stays pending, and its job file gets the
+validation problems as feedback for the next attempt. About 16k sub-agent
+tokens and 20-30 s per letter with Haiku.
+
 ## Profiles and diversity
 
 Small models collapse onto the same names, gifts and pets. So everything
@@ -164,6 +185,7 @@ santa_letters/
   diversity.py  how varied a set of profiles or letters is
   data/         names.csv, names_curated.csv, gifts.csv
   generate.py   LLM -> JSONL
+  jobqueue.py   the same, through Claude Code sub-agents (no API key)
   batch.py      JSONL -> images + labels (parallel, resumable)
   markup.py     ~~ ~~ and {|} markup, ground-truth texts
   render.py     paper, stains, folds, phone photo
