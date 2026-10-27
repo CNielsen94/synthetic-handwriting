@@ -18,12 +18,21 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 import urllib.request
 
+from .fonts import char_script
 from .markup import parse
 from .profiles import parse_languages, profile_for
+
+# script the letter must be written in; Latin-script languages are checked as "latin"
+LANGUAGE_SCRIPT = {"ru": {"cyrillic"}, "el": {"greek"}, "zh": {"han"}, "ja": {"han", "kana"},
+                   "ko": {"hangul"}, "ar": {"arabic"}, "he": {"hebrew"}, "hi": {"devanagari"},
+                   "th": {"thai"}}
+MIN_SCRIPT_SHARE = 0.7      # brand names and the odd English word are fine; half a letter in English is not
 
 LANGUAGE_NAMES = {
     "en": "English", "da": "Danish", "de": "German", "fr": "French", "es": "Spanish",
@@ -120,6 +129,14 @@ def validate(obj, profile=None):
         problems.append(f"{len(obj['wishes_written'])} wishes written, {len(profile['wishes'])} asked for")
     if profile and profile["name"].casefold() not in parse(text).transcription.casefold():
         problems.append(f"name {profile['name']} not in the letter")
+    if profile:
+        want = LANGUAGE_SCRIPT.get(profile["language"], {"latin"})
+        letters = [s for s in (char_script(c) for c in parse(text).transcription) if s]
+        share = sum(s in want for s in letters) / max(1, len(letters))
+        if share < MIN_SCRIPT_SHARE:
+            problems.append(f"only {share:.0%} of the letter is in the {profile['language']} script")
+    if any(MARKUP.search(w) for w in obj.get("wishes_written") or [] if isinstance(w, str)):
+        problems.append("markup inside wishes_written")
     return problems
 
 
@@ -155,6 +172,7 @@ class Client:
         self.timeout, self.sleep = timeout, sleep
         self.json_mode = True
         self.last = 0.0
+        self.lock = threading.Lock()
 
     def _post(self, messages):
         body = {"model": self.model, "messages": messages, "temperature": self.temperature}
@@ -164,7 +182,10 @@ class Client:
             "Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}",
             "X-Title": "santa-letters"})
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            return json.loads(r.read())["choices"][0]["message"]["content"]
+            content = json.loads(r.read())["choices"][0]["message"].get("content")
+        if not content:          # reasoning models sometimes spend the whole budget thinking
+            raise ValueError("empty reply")
+        return content
 
     def _wait_for(self, err):
         h = err.headers
@@ -174,12 +195,17 @@ class Client:
             return max(0.0, float(h["X-RateLimit-Reset"]) / 1000 - time.time())
         return 30.0
 
+    def _pace(self):
+        """Reserve the next request slot; shared by all worker threads."""
+        with self.lock:
+            slot = max(time.time(), self.last + self.interval)
+            self.last = slot
+        if slot > time.time():
+            self.sleep(slot - time.time())
+
     def chat(self, messages):
         for _ in range(20):
-            gap = self.last + self.interval - time.time()
-            if gap > 0:
-                self.sleep(gap)
-            self.last = time.time()
+            self._pace()
             try:
                 return self._post(messages)
             except urllib.error.HTTPError as e:
@@ -188,7 +214,8 @@ class Client:
                     wait = self._wait_for(e)
                     if wait > self.MAX_WAIT:
                         raise DailyLimit(f"rate limit resets in {wait / 3600:.1f} h: {detail}")
-                    print(f"  429, waiting {wait:.0f}s", file=sys.stderr)
+                    # no rate-limit headers usually means the upstream provider is busy, not our quota
+                    print(f"  429, waiting {wait:.0f}s: {detail[:160]}", file=sys.stderr)
                     self.sleep(wait + 1)
                 elif e.code == 400 and self.json_mode and ("response_format" in detail or "json" in detail.lower()):
                     print("  model rejects JSON mode; continuing without it", file=sys.stderr)
@@ -226,6 +253,8 @@ def main(argv=None):
     ap.add_argument("--api-key", default=os.environ.get("OPENROUTER_API_KEY") or os.environ.get("OPENAI_API_KEY", "none"),
                     help="default: $OPENROUTER_API_KEY or $OPENAI_API_KEY")
     ap.add_argument("--rpm", type=float, help="max requests per minute (OpenRouter free models allow 20)")
+    ap.add_argument("--workers", type=int, default=1,
+                    help="letters in flight at once; slow reasoning models need several to use the --rpm budget")
     ap.add_argument("--languages", default="en:0.8,da:0.05,de:0.05,es:0.05,zh:0.05",
                     help="code:weight,... (see LANGUAGE_NAMES); ignored with --profiles")
     ap.add_argument("--temperature", type=float, default=0.9)
@@ -248,34 +277,46 @@ def main(argv=None):
             done = {json.loads(line)["generation"]["index"] for line in fh if line.strip()}
 
     client = Client(a.base_url, a.model, a.api_key, a.temperature, rpm=a.rpm)
-    failed = 0
-    with open(a.out, "a", encoding="utf-8") as out:
-        for i in indexes:
-            if i in done:
-                continue
-            p = profiles[i] if profiles else profile_for(a.seed, i, languages)
-            messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user_prompt(p)}]
-            for attempt in range(a.retries):
-                try:
-                    obj = parse_reply(client.chat(messages))
-                    problems = validate(obj, p)
-                except DailyLimit as e:
+    todo = [i for i in indexes if i not in done]
+    write_lock, stop = threading.Lock(), threading.Event()
+    counts = {"ok": 0, "failed": 0}
+
+    def write_one(i, out):
+        if stop.is_set():
+            return
+        p = profiles[i] if profiles else profile_for(a.seed, i, languages)
+        messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user_prompt(p)}]
+        for attempt in range(a.retries):
+            try:
+                obj = parse_reply(client.chat(messages))
+                problems = validate(obj, p)
+            except DailyLimit as e:
+                if not stop.is_set():
                     print(f"stopping: {e}\nrerun the same command later to continue", file=sys.stderr)
-                    return 2
-                except Exception as e:
-                    obj, problems = None, [f"{type(e).__name__}: {e}"]
-                if not problems:
-                    break
-                print(f"letter {i} attempt {attempt + 1}: {'; '.join(problems)}", file=sys.stderr)
-            else:
-                failed += 1
-                continue
-            record = make_record(i, p, obj, a.model)
+                stop.set()
+                return
+            except Exception as e:
+                obj, problems = None, [f"{type(e).__name__}: {e}"]
+            if not problems:
+                break
+            print(f"letter {i} attempt {attempt + 1}: {'; '.join(problems)}"[:300], file=sys.stderr)
+        else:
+            with write_lock:
+                counts["failed"] += 1
+            return
+        record = make_record(i, p, obj, a.model)
+        with write_lock:
             out.write(json.dumps(record, ensure_ascii=False) + "\n")
             out.flush()
-            print(f"{record['id']} ok", file=sys.stderr)
-    print(f"done; {failed} letter(s) failed validation after {a.retries} attempts", file=sys.stderr)
-    return 1 if failed else 0
+            counts["ok"] += 1
+            print(f"{record['id']} ok ({counts['ok']}/{len(todo)})", file=sys.stderr)
+
+    with open(a.out, "a", encoding="utf-8") as out, ThreadPoolExecutor(a.workers) as pool:
+        list(pool.map(lambda i: write_one(i, out), todo))
+    if stop.is_set():
+        return 2
+    print(f"done; {counts['failed']} letter(s) failed validation after {a.retries} attempts", file=sys.stderr)
+    return 1 if counts["failed"] else 0
 
 
 if __name__ == "__main__":

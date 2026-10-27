@@ -112,6 +112,9 @@ MID_CHAR = {
 }
 
 
+MAX_FALLBACK_CHARS = 3     # distinct characters a letter's font may lack and borrow elsewhere
+
+
 class UnsupportedText(ValueError):
     pass
 
@@ -207,27 +210,54 @@ def _covers(ranges, cp):
     return False
 
 
+def _needed(text):
+    # joiners (ZWJ/ZWNJ) are invisible controls handled by shaping; fonts need not map them
+    return {ord(c) for c in set(text) if not c.isspace() and unicodedata.category(c) != "Cf"}
+
+
+def _preference(info, script):
+    """Lower is better: handwriting made for the script, any handwriting, then the rest."""
+    return 0 if info["handwriting"] and script in info["scripts"] else 1 if info["handwriting"] else 2
+
+
+def covers(font_path, text):
+    info = load_registry(os.path.dirname(font_path))[os.path.basename(font_path)]
+    return all(_covers(info["ranges"], cp) for cp in _needed(text))
+
+
+def fallback_font(text, font_dir, script):
+    """The best font that has every character of text, for drawing the few
+    characters the letter's own font lacks (a traditional character in a
+    simplified-Chinese font, a middle dot). None if no font has them."""
+    registry = load_registry(font_dir)
+    needed = _needed(text)
+    ok = [n for n, info in registry.items() if all(_covers(info["ranges"], cp) for cp in needed)]
+    if not ok:
+        return None
+    return os.path.join(font_dir, min(sorted(ok), key=lambda n: _preference(registry[n], script)))
+
+
 def choose_font(text, font_dir, rng):
-    """Pick a font that has every character in text. Preference: a handwriting font
-    made for the text's script, then any handwriting font, then a fallback.
+    """Pick the letter's font. Preference: a handwriting font made for the text's
+    script, then any handwriting font, then a fallback. If no font has every
+    character, the best-preferred fonts with the fewest missing characters
+    compete; the writer draws those characters from fallback_font().
     Returns (path, script, handwriting)."""
     script = dominant_script(text)
-    # joiners (ZWJ/ZWNJ) are invisible controls handled by shaping; fonts need not map them
-    needed = {ord(c) for c in set(text) if not c.isspace() and unicodedata.category(c) != "Cf"}
+    needed = _needed(text)
     registry = load_registry(font_dir)
-    covering = [name for name, info in registry.items()
-                if all(_covers(info["ranges"], cp) for cp in needed)]
-    if not covering:
-        missing = sorted({chr(cp) for cp in needed
-                          if not any(_covers(i["ranges"], cp) for i in registry.values())})
-        raise UnsupportedText(f"no font covers this text (missing: {''.join(missing[:20])})")
-    for keep in (lambda i: i["handwriting"] and script in i["scripts"],
-                 lambda i: i["handwriting"],
-                 lambda i: True):
-        pool = sorted(n for n in covering if keep(registry[n]))
-        if pool:
-            name = rng.choice(pool)
-            return os.path.join(font_dir, name), script, registry[name]["handwriting"]
+    unknown = sorted(chr(cp) for cp in needed if not any(_covers(i["ranges"], cp) for i in registry.values()))
+    if unknown:
+        raise UnsupportedText(f"no font covers this text (missing: {''.join(unknown[:20])})")
+    missing = {n: sum(not _covers(i["ranges"], cp) for cp in needed) for n, i in registry.items()}
+    # fonts missing a few characters still qualify; those characters fall back
+    cands = [n for n in registry if missing[n] <= MAX_FALLBACK_CHARS] or \
+            [n for n in registry if missing[n] == min(missing.values())]
+    cls = min(_preference(registry[n], script) for n in cands)
+    cands = [n for n in cands if _preference(registry[n], script) == cls]
+    least = min(missing[n] for n in cands)
+    name = rng.choice(sorted(n for n in cands if missing[n] == least))
+    return os.path.join(font_dir, name), script, registry[name]["handwriting"]
 
 
 if __name__ == "__main__":

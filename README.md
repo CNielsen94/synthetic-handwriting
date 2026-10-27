@@ -48,8 +48,15 @@ has bought at least $10 of credits
 ```bash
 export OPENROUTER_API_KEY=...        # in your shell, not in the repo
 uv run python -m santa_letters.generate --profiles profiles.jsonl --out letters.jsonl \
-    --base-url https://openrouter.ai/api/v1 --model google/gemma-4-31b-it:free --rpm 15
+    --base-url https://openrouter.ai/api/v1 --model nvidia/nemotron-3.5-super-vl:free --rpm 15 --workers 20
 ```
+
+Free reasoning models are slow (Nemotron 3.5 Super took about 85 s per
+letter on 2026-10-27), so `--workers` keeps several letters in flight; the
+`--rpm` pacing is shared between them. With 20 workers at 15 per minute,
+1,000 letters take a little over an hour. Free models are often overloaded
+upstream (that day both free Gemma 4 models answered every request with a
+429): a few one-letter runs with `--n 2` show quickly which models work.
 
 With `--rpm` the generator paces its requests; on a 429 it waits as long as
 the rate-limit headers say, and when the daily cap is reached it stops and
@@ -62,7 +69,8 @@ What it does per letter:
 - takes a child profile (below) and asks for the letter as one JSON object
   (see the system prompt in `santa_letters/generate.py`)
 - validates it (JSON shape, balanced markup, the child's name signed, one
-  written wish per profile wish) and retries up to `--retries` times
+  written wish per profile wish, at least 70% of the letter in the
+  language's script) and retries up to `--retries` times
 - writes the record with `child` and `wishes` taken from the profile, so they
   are ground truth; the LLM's own phrasing of the wishes is in `wishes_written`
 - appends to `--out`; rerunning the same command resumes where it stopped
@@ -190,9 +198,11 @@ right to left, with embedded Latin words and numbers in bidi order.
 | Bengali, Tamil, Gujarati, Telugu | Atma, Kavivanar, Farsan, Gidugu/Gurajada/Mallanna |
 | Kannada, Gurmukhi, Malayalam, Georgian, Armenian, Ethiopic | one plain (not handwriting) font each; `render.font_is_handwriting` is false |
 
-A letter is written in one font that covers all of its characters. A
-character no font has (emoji, for instance) fails the render, with the
-missing characters listed in the manifest.
+A letter is written in one font. If that font lacks a few characters (up to
+three, e.g. a traditional Chinese character in a simplified-Chinese font, or
+a middle dot), those are drawn from the best font that has them, and
+`render.fallback_fonts` records which. A character no font has (emoji, for
+instance) fails the render, with the missing characters in the manifest.
 
 ## Layout
 

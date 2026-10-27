@@ -159,6 +159,63 @@ def test_client_paces_requests_per_minute():
     assert len(waits) == 1 and 2.5 < waits[0] <= 3.0           # 60 / 20 = 3 s between requests
 
 
+def test_validate_rejects_letter_in_the_wrong_language():
+    zh = profiles.profile_for("t", 0, {"zh": 1.0})
+    n = len(zh["wishes"])
+    good = {"text": f"亲爱的圣诞老人：\n我想要一个乐高城堡。Roblox。\n{zh['name']}", "wishes_written": ["x"] * n}
+    mixed = {"text": f"亲爱的圣诞老人：\n我想要 binoculars for bird watching and a helicopter please\n{zh['name']}",
+             "wishes_written": ["x"] * n}
+    assert generate.validate(good, zh) == []
+    assert any("script" in p for p in generate.validate(mixed, zh))
+
+
+def test_validate_rejects_markup_in_wishes_written():
+    reply = {**GOOD, "wishes_written": ["{bik|bike}"] + ["x"] * (len(PROFILE["wishes"]) - 1)}
+    assert "markup inside wishes_written" in generate.validate(reply, PROFILE)
+
+
+def test_client_treats_empty_reply_as_error():
+    server, url, _ = fake_server([(200, {}, {"choices": [{"message": {"content": None}}]})])
+    try:
+        c = generate.Client(url, "m", "k", 0.9, sleep=lambda s: None)
+        try:
+            c.chat([{"role": "user", "content": "x"}])
+            assert False, "expected an error"
+        except ValueError as e:
+            assert "empty reply" in str(e)
+    finally:
+        server.shutdown()
+
+
+def test_generate_with_parallel_workers(tmp_path):
+    class Echo(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            prompt = body["messages"][1]["content"]
+            name = prompt.split("by ", 1)[1].split(",", 1)[0]
+            n = int(prompt.split("exactly these ", 1)[1].split(" ", 1)[0])
+            reply = {"text": f"Dear Santa\nplease\n{name}", "wishes_written": ["w"] * n, "mentions": []}
+            data = json.dumps({"choices": [{"message": {"content": json.dumps(reply)}}]}).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format, *args):
+            pass
+
+    from http.server import ThreadingHTTPServer
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    out = tmp_path / "letters.jsonl"
+    try:
+        rc = generate.main(["--n", "12", "--workers", "4", "--out", str(out), "--model", "fake",
+                            "--base-url", f"http://127.0.0.1:{server.server_port}/v1", "--languages", "en:1"])
+    finally:
+        server.shutdown()
+    rows = [json.loads(l) for l in out.read_text().splitlines()]
+    assert rc == 0 and sorted(r["generation"]["index"] for r in rows) == list(range(12))
+
+
 def test_generate_from_compiled_profiles(tmp_path):
     prof = tmp_path / "profiles.jsonl"
     profiles.main(["--n", "5", "--out", str(prof), "--languages", "en:1"])

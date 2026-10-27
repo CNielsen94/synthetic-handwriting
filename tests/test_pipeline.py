@@ -57,6 +57,19 @@ def test_font_choice_falls_back_to_plain_font_only_when_needed():
 
 
 @needs_fonts
+def test_missing_characters_fall_back_to_another_font(tmp_path):
+    # 裝 (traditional) and · are not in the simplified-Chinese handwriting fonts
+    text = "亲爱的圣诞老人：\n我想要哈利·波特的服裝。\n果果"
+    path, script, handwriting = choose_font(text, FONTS, random.Random(0))
+    assert script == "han" and handwriting
+    src = tmp_path / "in.jsonl"
+    src.write_text(json.dumps({"id": "zh", "text": text}, ensure_ascii=False))
+    assert batch.run(str(src), str(tmp_path / "out"), FONTS, workers=1, seed="f")["ok"] == 1
+    render = json.loads((tmp_path / "out" / "labels" / "zh_0.json").read_text())["render"]
+    assert set(render["fallback_fonts"]) == {"·", "裝"}
+
+
+@needs_fonts
 def test_batch_end_to_end_and_resume(tmp_path):
     src = tmp_path / "in.jsonl"
     records = [

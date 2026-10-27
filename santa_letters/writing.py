@@ -1,12 +1,13 @@
 """The child's hand: break the letter into rows (left-to-right or right-to-left)
 and draw every piece of it with its own deformation."""
 import math
+import os
 import unicodedata
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from .fonts import MID_CHAR, RTL, SIZE_PROBES, WORD_LEVEL, char_script
+from .fonts import MID_CHAR, RTL, SIZE_PROBES, WORD_LEVEL, char_script, covers, fallback_font
 from .shaping import get_font
 
 W, H = 1700, 2200          # page, roughly A4 at 200 dpi
@@ -253,9 +254,19 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
     margin_r = W - rng.randint(120, 220) if not rtl_letter else W - LEFT_MARGIN
     avail = margin_r - margin_l
 
+    fallbacks = {}
+
+    def font_for(text):
+        """The letter's font, or for a character it lacks, the best font that has it."""
+        if covers(font_path, text):
+            return font_path
+        if text not in fallbacks:
+            fallbacks[text] = fallback_font(text, os.path.dirname(font_path), script) or font_path
+        return fallbacks[text]
+
     def measure(text, mess):
         size = min(max(base_size + int(rng.gauss(0, base_size * 0.03)), sizes[0]), sizes[-1])
-        adv = get_font(font_path, size).advance(text) * advance * rng.uniform(1 - 0.08 * mess, 1 + 0.08 * mess)
+        adv = get_font(font_for(text), size).advance(text) * advance * rng.uniform(1 - 0.08 * mess, 1 + 0.08 * mess)
         return size, adv
 
     # pass 1: measure every unit and break the letter into rows
@@ -332,9 +343,10 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
                      + rng.gauss(0, 1 + 2.5 * mess) + (base_size - size) * 0.3)
                 pressure = rng.uniform(0.55, 0.85) if pencil else rng.uniform(0.75, 1.0)
                 ink = tuple(min(255, max(0, int(c + rng.uniform(-10, 10)))) for c in pen["colour"]) + (int(255 * pressure),)
-                if draw_unit(layer, text, x, y, get_font(font_path, size), ink, writer, mess, rng, grain):
+                if draw_unit(layer, text, x, y, get_font(font_for(text), size), ink, writer, mess, rng, grain):
                     mirrored.append({"char": text, "word": item["text"], "line": r})
                 x += adv
             x += g
     layer = layer.filter(ImageFilter.GaussianBlur(0.6 if pencil else 0.7))
-    return layer, {"font_size": base_size, "lines_used": len(rows), "mirrored_chars": mirrored}
+    return layer, {"font_size": base_size, "lines_used": len(rows), "mirrored_chars": mirrored,
+                   "fallback_fonts": {t: os.path.basename(p) for t, p in fallbacks.items() if p != font_path}}
