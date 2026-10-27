@@ -86,6 +86,79 @@ def test_generate_against_fake_endpoint_and_resume(tmp_path):
     assert parse(rows[0]["text"]).transcription.endswith(rows[0]["child"]["name"])
 
 
+def fake_server(responses):
+    """Serve canned (status, headers, body) responses in order; records request bodies."""
+    calls = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            calls.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            status, headers, body = responses[min(len(calls), len(responses)) - 1]
+            self.send_response(status)
+            for k, v in headers.items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
+        def log_message(self, format, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}/v1", calls
+
+
+OK = (200, {}, {"choices": [{"message": {"content": json.dumps(GOOD)}}]})
+
+
+def test_client_waits_out_429_using_retry_after():
+    server, url, calls = fake_server([(429, {"Retry-After": "7"}, {"error": {"code": 429}}), OK])
+    waits = []
+    try:
+        c = generate.Client(url, "m", "k", 0.9, sleep=waits.append)
+        assert generate.parse_reply(c.chat([{"role": "user", "content": "x"}])) == GOOD
+    finally:
+        server.shutdown()
+    assert len(calls) == 2 and waits == [8.0]
+
+
+def test_client_stops_on_daily_limit():
+    import time
+    far = str(int((time.time() + 6 * 3600) * 1000))          # OpenRouter: reset as epoch ms
+    server, url, _ = fake_server([(429, {"X-RateLimit-Reset": far}, {"error": {"code": 429}})])
+    try:
+        c = generate.Client(url, "m", "k", 0.9, sleep=lambda s: None)
+        try:
+            c.chat([{"role": "user", "content": "x"}])
+            assert False, "expected DailyLimit"
+        except generate.DailyLimit as e:
+            assert "resets in 6.0 h" in str(e)
+    finally:
+        server.shutdown()
+
+
+def test_client_drops_json_mode_when_model_rejects_it():
+    server, url, calls = fake_server([(400, {}, {"error": {"message": "response_format is not supported"}}), OK])
+    try:
+        c = generate.Client(url, "m", "k", 0.9, sleep=lambda s: None)
+        c.chat([{"role": "user", "content": "x"}])
+    finally:
+        server.shutdown()
+    assert "response_format" in calls[0] and "response_format" not in calls[1]
+
+
+def test_client_paces_requests_per_minute():
+    server, url, _ = fake_server([OK])
+    waits = []
+    try:
+        c = generate.Client(url, "m", "k", 0.9, rpm=20, sleep=waits.append)
+        c.chat([{"role": "user", "content": "x"}])
+        c.chat([{"role": "user", "content": "x"}])
+    finally:
+        server.shutdown()
+    assert len(waits) == 1 and 2.5 < waits[0] <= 3.0           # 60 / 20 = 3 s between requests
+
+
 def test_generate_from_compiled_profiles(tmp_path):
     prof = tmp_path / "profiles.jsonl"
     profiles.main(["--n", "5", "--out", str(prof), "--languages", "en:1"])

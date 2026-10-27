@@ -18,6 +18,8 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 
 from .markup import parse
@@ -135,16 +137,69 @@ def make_record(i, profile, obj, model):
     }
 
 
+class DailyLimit(Exception):
+    """The endpoint's daily quota is used up (e.g. OpenRouter free models: 50/day)."""
+
+
+class Client:
+    """Chat-completions client that paces requests (--rpm), waits out 429s using
+    the endpoint's rate-limit headers, and drops JSON mode for models that
+    reject it (the system prompt still asks for JSON, and replies are parsed leniently)."""
+
+    MAX_WAIT = 600          # a reset further away than this means a daily cap: stop, resume later
+
+    def __init__(self, base_url, model, api_key, temperature, rpm=None, timeout=300, sleep=time.sleep):
+        self.url = base_url.rstrip("/") + "/chat/completions"
+        self.model, self.api_key, self.temperature = model, api_key, temperature
+        self.interval = 60.0 / rpm if rpm else 0.0
+        self.timeout, self.sleep = timeout, sleep
+        self.json_mode = True
+        self.last = 0.0
+
+    def _post(self, messages):
+        body = {"model": self.model, "messages": messages, "temperature": self.temperature}
+        if self.json_mode:
+            body["response_format"] = {"type": "json_object"}
+        req = urllib.request.Request(self.url, data=json.dumps(body).encode(), headers={
+            "Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}",
+            "X-Title": "santa-letters"})
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            return json.loads(r.read())["choices"][0]["message"]["content"]
+
+    def _wait_for(self, err):
+        h = err.headers
+        if h.get("Retry-After"):
+            return float(h["Retry-After"])
+        if h.get("X-RateLimit-Reset"):              # epoch milliseconds (OpenRouter)
+            return max(0.0, float(h["X-RateLimit-Reset"]) / 1000 - time.time())
+        return 30.0
+
+    def chat(self, messages):
+        for _ in range(20):
+            gap = self.last + self.interval - time.time()
+            if gap > 0:
+                self.sleep(gap)
+            self.last = time.time()
+            try:
+                return self._post(messages)
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode("utf-8", "replace")[:300]
+                if e.code == 429:
+                    wait = self._wait_for(e)
+                    if wait > self.MAX_WAIT:
+                        raise DailyLimit(f"rate limit resets in {wait / 3600:.1f} h: {detail}")
+                    print(f"  429, waiting {wait:.0f}s", file=sys.stderr)
+                    self.sleep(wait + 1)
+                elif e.code == 400 and self.json_mode and ("response_format" in detail or "json" in detail.lower()):
+                    print("  model rejects JSON mode; continuing without it", file=sys.stderr)
+                    self.json_mode = False
+                else:
+                    raise RuntimeError(f"HTTP {e.code}: {detail}") from e
+        raise RuntimeError("still rate limited after 20 waits")
+
+
 def chat(base_url, model, messages, temperature, api_key, timeout=300):
-    body = {"model": model, "messages": messages, "temperature": temperature,
-            "response_format": {"type": "json_object"}}
-    req = urllib.request.Request(
-        base_url.rstrip("/") + "/chat/completions",
-        data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read())["choices"][0]["message"]["content"]
+    return Client(base_url, model, api_key, temperature, timeout=timeout).chat(messages)
 
 
 def parse_reply(content):
@@ -168,7 +223,9 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="JSONL file to append to")
     ap.add_argument("--model", required=True)
     ap.add_argument("--base-url", default="http://localhost:11434/v1", help="default: local Ollama")
-    ap.add_argument("--api-key", default=os.environ.get("OPENAI_API_KEY", "none"))
+    ap.add_argument("--api-key", default=os.environ.get("OPENROUTER_API_KEY") or os.environ.get("OPENAI_API_KEY", "none"),
+                    help="default: $OPENROUTER_API_KEY or $OPENAI_API_KEY")
+    ap.add_argument("--rpm", type=float, help="max requests per minute (OpenRouter free models allow 20)")
     ap.add_argument("--languages", default="en:0.8,da:0.05,de:0.05,es:0.05,zh:0.05",
                     help="code:weight,... (see LANGUAGE_NAMES); ignored with --profiles")
     ap.add_argument("--temperature", type=float, default=0.9)
@@ -190,6 +247,7 @@ def main(argv=None):
         with open(a.out, encoding="utf-8") as fh:
             done = {json.loads(line)["generation"]["index"] for line in fh if line.strip()}
 
+    client = Client(a.base_url, a.model, a.api_key, a.temperature, rpm=a.rpm)
     failed = 0
     with open(a.out, "a", encoding="utf-8") as out:
         for i in indexes:
@@ -199,8 +257,11 @@ def main(argv=None):
             messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user_prompt(p)}]
             for attempt in range(a.retries):
                 try:
-                    obj = parse_reply(chat(a.base_url, a.model, messages, a.temperature, a.api_key))
+                    obj = parse_reply(client.chat(messages))
                     problems = validate(obj, p)
+                except DailyLimit as e:
+                    print(f"stopping: {e}\nrerun the same command later to continue", file=sys.stderr)
+                    return 2
                 except Exception as e:
                     obj, problems = None, [f"{type(e).__name__}: {e}"]
                 if not problems:

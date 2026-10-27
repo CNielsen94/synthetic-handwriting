@@ -40,6 +40,23 @@ uv run python -m santa_letters.generate --n 500 --out letters.jsonl \
 uv run python -m santa_letters.batch letters.jsonl out/run1 --variants 2
 ```
 
+Free models on OpenRouter work too (IDs ending in `:free`). They are capped
+at 20 requests per minute and 50 per day, or 1,000 per day once an account
+has bought at least $10 of credits
+([limits](https://openrouter.ai/docs/api-reference/limits), checked 2026-10-27):
+
+```bash
+export OPENROUTER_API_KEY=...        # in your shell, not in the repo
+uv run python -m santa_letters.generate --profiles profiles.jsonl --out letters.jsonl \
+    --base-url https://openrouter.ai/api/v1 --model google/gemma-4-31b-it:free --rpm 15
+```
+
+With `--rpm` the generator paces its requests; on a 429 it waits as long as
+the rate-limit headers say, and when the daily cap is reached it stops and
+tells you to rerun the same command later, which resumes where it stopped.
+Models that reject JSON mode are asked without it. Which models are free
+changes often: `curl -s https://openrouter.ai/api/v1/models` lists them.
+
 What it does per letter:
 
 - takes a child profile (below) and asks for the letter as one JSON object
