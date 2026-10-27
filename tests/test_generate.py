@@ -1,49 +1,49 @@
 import json
+import random
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from santa_letters import generate
+from santa_letters import generate, profiles
 from santa_letters.markup import parse
 
-GOOD = {"child": {"name": "Leo", "age": 5}, "wishes": ["dinosaur"], "mentions": [],
-        "text": "DEAR SANTA\nI WANT A {DINOSOR|DINOSAUR}\n~~LEO~~ LEO"}
+PROFILE = profiles.profile_for("t", 0, {"en": 1.0})
+GOOD = {"text": f"DEAR SANTA\nI WANT A {{DINOSOR|DINOSAUR}}\n~~LEO~~ {PROFILE['name']}",
+        "wishes_written": ["x"] * len(PROFILE["wishes"]), "mentions": []}
 
 
-def test_validate_accepts_good_record():
-    assert generate.validate(GOOD) == []
+def test_validate_accepts_good_reply():
+    assert generate.validate(GOOD, PROFILE) == []
 
 
-def test_validate_catches_broken_markup():
-    assert "unbalanced ~~ markup" in generate.validate({**GOOD, "text": "Dear ~~Santa I want a bike"})
-    assert any("braces" in p for p in generate.validate({**GOOD, "text": "Dear Santa {bike} please"}))
-    assert generate.validate({**GOOD, "child": {"name": "x"}}) == ["child.age missing"]
+def test_validate_catches_broken_markup_and_facts():
+    assert "unbalanced ~~ markup" in generate.validate({**GOOD, "text": "Dear ~~Santa I want a bike " + PROFILE["name"]})
+    assert any("braces" in p for p in generate.validate({**GOOD, "text": "Dear Santa {bike} " + PROFILE["name"]}))
+    assert any("not in the letter" in p for p in generate.validate({**GOOD, "text": "Dear Santa, a bike please"}, PROFILE))
+    assert any("wishes written" in p for p in generate.validate({**GOOD, "wishes_written": []}, PROFILE))
+
+
+def test_crossed_out_name_does_not_count_as_signed():
+    reply = {**GOOD, "text": f"Dear Santa, a bike\n~~{PROFILE['name']}~~"}
+    assert any("not in the letter" in p for p in generate.validate(reply, PROFILE))
 
 
 def test_parse_reply_tolerates_fences():
     assert generate.parse_reply("```json\n" + json.dumps(GOOD) + "\n```") == GOOD
 
 
-def test_profiles_have_age_appropriate_word_targets_and_vary():
-    import random
-    profiles = [generate.child_profile(random.Random(f"0:{i}"), {"en": 1.0}) for i in range(300)]
-    for p in profiles:
-        lo, hi = generate.LENGTH_WORDS[p["length"]]
-        assert lo <= p["target_words"] <= hi
-        if p["age"] <= 5:
-            assert p["target_words"] <= 30 and p["wishes"] <= 4
-        prompt = generate.user_prompt(p)
-        assert f"about {p['target_words']} words" in prompt
-        assert ".." not in prompt and "a 8-" not in prompt and "a 11-" not in prompt
-    combos = {(p["personality"], p["topic"], p["layout"], p["wish_style"]) for p in profiles}
-    assert len(combos) > 280
+def test_prompt_carries_the_profile_facts():
+    p = profiles.profile_for("t", 3, {"en": 1.0})
+    prompt = generate.user_prompt(p)
+    assert p["name"] in prompt
+    assert all(w["label"] in prompt for w in p["wishes"])
+    assert f"exactly these {len(p['wishes'])} gift(s)" in prompt
+    assert ".." not in prompt
 
 
-def test_profiles_are_deterministic_per_index():
-    import random
-    langs = {"en": 1.0, "da": 1.0}
-    a = generate.child_profile(random.Random("0:5"), langs)
-    b = generate.child_profile(random.Random("0:5"), langs)
-    assert a == b
+def test_record_takes_ground_truth_from_profile():
+    rec = generate.make_record(0, PROFILE, GOOD, "m")
+    assert rec["child"]["name"] == PROFILE["name"]
+    assert rec["wishes"] == [w["label"] for w in PROFILE["wishes"]]
 
 
 def test_generate_against_fake_endpoint_and_resume(tmp_path):
@@ -53,31 +53,42 @@ def test_generate_against_fake_endpoint_and_resume(tmp_path):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             calls.append(body)
-            # first reply of the run is invalid, to exercise the retry
-            content = "not json" if len(calls) == 1 else json.dumps(GOOD)
+            prompt = body["messages"][1]["content"]
+            # sign with the name the prompt gives and return the right number of wishes
+            name = prompt.split("by ", 1)[1].split(",", 1)[0]
+            n = int(prompt.split("exactly these ", 1)[1].split(" ", 1)[0])
+            reply = {"text": f"Dear Santa\nplease\n{name}", "wishes_written": ["w"] * n, "mentions": []}
+            content = "not json" if len(calls) == 1 else json.dumps(reply)
             data = json.dumps({"choices": [{"message": {"content": content}}]}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(data)
 
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
     server = HTTPServer(("127.0.0.1", 0), Fake)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}/v1"
     out = tmp_path / "letters.jsonl"
+    args = ["--out", str(out), "--model", "fake", "--base-url", url, "--languages", "en:1,da:1"]
     try:
-        assert generate.main(["--n", "3", "--out", str(out), "--model", "fake", "--base-url", url]) == 0
-        assert generate.main(["--n", "4", "--out", str(out), "--model", "fake", "--base-url", url]) == 0
+        assert generate.main(["--n", "3", *args]) == 0
+        assert generate.main(["--n", "4", *args]) == 0
     finally:
         server.shutdown()
 
     rows = [json.loads(l) for l in out.read_text().splitlines()]
     assert [r["generation"]["index"] for r in rows] == [0, 1, 2, 3]
-    assert len({r["id"] for r in rows}) == 4
     assert len(calls) == 5                     # 1 retry + 3 letters, then 1 letter on resume
     assert calls[0]["response_format"] == {"type": "json_object"}
-    # what the generator writes is what the renderer reads
-    assert parse(rows[0]["text"]).intended_text == "DEAR SANTA\nI WANT A DINOSAUR\nLEO"
+    assert parse(rows[0]["text"]).transcription.endswith(rows[0]["child"]["name"])
+
+
+def test_generate_from_compiled_profiles(tmp_path):
+    prof = tmp_path / "profiles.jsonl"
+    profiles.main(["--n", "5", "--out", str(prof), "--languages", "en:1"])
+    loaded = generate.load_profiles(str(prof))
+    assert sorted(loaded) == [0, 1, 2, 3, 4]
+    assert loaded[2] == profiles.profile_for("0", 2, {"en": 1.0})

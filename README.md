@@ -42,18 +42,52 @@ uv run python -m santa_letters.batch letters.jsonl out/run1 --variants 2
 
 What it does per letter:
 
-- draws a child profile so a small model does not write the same letter every
-  time: language, age 4 to 12, personality, family, topic, layout (list,
-  run-on paragraph, ...), number and style of wishes, writing quirks, extras
-  (a P.S., doubting Santa, bargaining, ...), misspellings and crossings-out,
-  and a word target scaled by age (characters for Chinese and Japanese).
-  The profile is saved with the record
-- asks for one JSON object (see the system prompt in `santa_letters/generate.py`)
-- validates it (JSON shape, balanced markup) and retries up to `--retries` times
+- takes a child profile (below) and asks for the letter as one JSON object
+  (see the system prompt in `santa_letters/generate.py`)
+- validates it (JSON shape, balanced markup, the child's name signed, one
+  written wish per profile wish) and retries up to `--retries` times
+- writes the record with `child` and `wishes` taken from the profile, so they
+  are ground truth; the LLM's own phrasing of the wishes is in `wishes_written`
 - appends to `--out`; rerunning the same command resumes where it stopped
 
-To use your own generator instead, write JSONL in the format below. The prompt
-and the profile fields in `generate.py` are the parts worth tuning.
+To use your own generator instead, write JSONL in the format below.
+
+## Profiles and diversity
+
+Small models collapse onto the same names, gifts and pets. So everything
+concrete is drawn before the LLM sees anything, and the LLM only writes the
+letter around it:
+
+```bash
+uv run python -m santa_letters.profiles --n 5000 --out profiles.jsonl --languages en:0.7,da:0.1,ar:0.1,zh:0.1
+uv run python -m santa_letters.diversity profiles.jsonl           # per-field spread, duplicates
+uv run python -m santa_letters.generate --profiles profiles.jsonl --out letters.jsonl --model ...
+uv run python -m santa_letters.diversity letters.jsonl --text      # also the LLM's own choices
+```
+
+A profile holds: language, age 4 to 12, gender and name; 0 to 4 siblings (a
+fifth are only children; each older/younger/baby/twin, with an age and a
+name from the same country); a pet for 45% of children (species weighted, a
+pet name or a human name); where the child lives; 1 to 8 wishes drawn from
+the gift catalogue by age (at most two per category, some asked for by
+brand); personality, topic, layout, writing quirks and extras; misspelling
+and crossing-out counts; and a word target scaled by age (characters for
+Chinese and Japanese). Profile i depends only on (seed, i).
+
+Data in `santa_letters/data/`:
+
+- `names.csv`: given names per language from Wikidata (CC0), weighted by how
+  many people born from 1985 on carry the name in that language's countries,
+  with gender from the name item. Rebuild with `scripts/fetch_names.py`
+  (about 45 minutes). Names held by one person are dropped where enough
+  others remain.
+- `names_curated.csv`: Chinese, Thai and Vietnamese children's names and
+  nicknames, compiled with an LLM (source `curated-llm`, not checked by a
+  speaker), because Wikidata hardly models given names in these languages.
+  It replaces the Wikidata names for those languages.
+- `gifts.csv`: 390 hand-built wish items with category, age range, kind
+  (material, for others, non-material, magical), weight and optional brand.
+  No open dataset of children's wishes was found, so it is curated, not sourced.
 
 ## Input format
 
@@ -126,6 +160,9 @@ missing characters listed in the manifest.
 
 ```
 santa_letters/
+  profiles.py   child profiles: names, siblings, pet, wishes, style
+  diversity.py  how varied a set of profiles or letters is
+  data/         names.csv, names_curated.csv, gifts.csv
   generate.py   LLM -> JSONL
   batch.py      JSONL -> images + labels (parallel, resumable)
   markup.py     ~~ ~~ and {|} markup, ground-truth texts
@@ -133,4 +170,6 @@ santa_letters/
   writing.py    the child's hand: row layout (incl. RTL), per-glyph deformation
   shaping.py    harfbuzz + freetype text rendering
   fonts.py      font list, download, script coverage, font choice
+scripts/
+  fetch_names.py  rebuild data/names.csv from Wikidata
 ```

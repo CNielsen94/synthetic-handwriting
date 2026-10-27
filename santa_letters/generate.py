@@ -2,20 +2,26 @@
 (Ollama, vLLM, LM Studio, llama.cpp server, or a hosted API).
 
     python -m santa_letters.generate --n 100 --out letters.jsonl --model qwen3:4b-instruct
+    python -m santa_letters.profiles --n 100 --out profiles.jsonl      # or compile profiles first
+    python -m santa_letters.generate --profiles profiles.jsonl --out letters.jsonl --model ...
     python -m santa_letters.batch letters.jsonl out/run1
 
-Standard library only. Each call gets a randomly drawn child profile, because
-small models write the same letter over and over when asked the same thing.
-Replies are validated (JSON shape, balanced markup) and retried; records that
-keep failing are skipped and counted. Appends to --out, so it can be resumed.
+Standard library only. Each letter is written from a child profile
+(santa_letters.profiles) that fixes the name, family, pet and the exact wish
+list, so the LLM only supplies the voice and cannot collapse onto the same
+names and gifts. The profile is the ground truth for those fields. Replies are
+validated and retried; records that keep failing are skipped and counted.
+Appends to --out, so it can be resumed.
 """
 import argparse
 import json
 import os
-import random
 import re
 import sys
 import urllib.request
+
+from .markup import parse
+from .profiles import parse_languages, profile_for
 
 LANGUAGE_NAMES = {
     "en": "English", "da": "Danish", "de": "German", "fr": "French", "es": "Spanish",
@@ -23,89 +29,53 @@ LANGUAGE_NAMES = {
     "zh": "Simplified Chinese", "ja": "Japanese", "ko": "Korean", "ar": "Arabic",
     "he": "Hebrew", "hi": "Hindi", "th": "Thai", "vi": "Vietnamese",
 }
-PERSONALITIES = ["shy", "bossy", "funny", "worried", "very polite", "chatty", "practical",
-                 "dreamy", "competitive", "kind", "a bit cheeky", "sleepy", "anxious to be on the nice list",
-                 "matter-of-fact", "dramatic", "curious", "generous", "a little grumpy", "proud", "silly"]
-TOPICS = ["a new baby sibling", "moving house", "a pet", "a grandparent", "school",
-          "a best friend", "a sports team", "snow", "the elves", "the reindeer",
-          "a broken toy", "being good this year (or not)", "a holiday trip", "nothing in particular",
-          "a lost tooth", "a sick family member", "a new school", "a hobby like drawing, dancing or music",
-          "a fight with a sibling", "a cousin visiting", "a favourite TV show or game", "a birthday",
-          "Santa's chimney or how he gets in", "last year's present"]
-LAYOUTS = ["prose only", "a numbered list of wishes", "a bulleted list of wishes", "prose then a list",
-           "a list first, then a few sentences", "one long run-on paragraph", "very short separate lines"]
-WISH_STYLES = ["specific products with brand names", "vague wishes (\"something with horses\")",
-               "ordinary toys", "one big impossible wish among normal ones", "mostly things for other people",
-               "very practical things", "pets and animals", "experiences, not things"]
-QUIRKS = ["writes some words in ALL CAPS", "barely uses punctuation", "uses lots of exclamation marks",
-          "repeats 'please' a lot", "draws attention to their own handwriting or spelling",
-          "counts things or uses numbers a lot", "writes 'ha ha' or jokes", "changes their mind mid-letter",
-          "addresses Mrs Claus or Rudolph too", "talks about themselves in detail before asking"]
-EXTRAS = ["asks Santa a question", "adds a P.S.", "thanks Santa for last year's present",
-          "bargains or promises to be good", "mentions leaving cookies or carrots",
-          "wonders whether Santa is real", "asks for something for a sibling or friend too",
-          "apologises for something they did", "says what they will leave out for Santa"]
-FAMILIES = ["lives with mum and dad", "has two homes", "lives with mum", "lives with dad",
-            "lives with grandparents", "is an only child", "is one of many siblings", "has a twin",
-            "recently moved to a new country"]
-LENGTH_WORDS = {"very short": (8, 30), "short": (30, 60), "medium": (60, 110), "long": (110, 180)}
 
 SYSTEM = """You write realistic letters to Santa Claus as children write them.
 Answer with ONE JSON object and nothing else:
-{"child": {"name": str, "age": int}, "wishes": [str], "mentions": [str], "text": str}
+{"text": str, "wishes_written": [str], "mentions": [str]}
 - "text" is the letter exactly as the child writes it, with real line breaks (\\n).
 - Mark a crossed-out word as ~~word~~ (the child wrote it, then scribbled it out).
 - Mark a misspelling as {written|intended}, e.g. {raindeer|reindeer}. Only the
   written form appears on the page. Do not use braces or ~~ for anything else.
-- "wishes" lists every gift asked for, in the letter's language, as the child means it.
+- "wishes_written" lists each requested gift as the child phrased it in the letter,
+  one entry per gift, in the order they appear.
 - "mentions" lists people, animals and characters named in the letter.
+- Use exactly the facts given (name, family, pet, gifts). Do not add other gifts.
 - No emoji. Plain characters only."""
-
-
-def child_profile(rng, languages):
-    lang = rng.choices(list(languages), weights=list(languages.values()))[0]
-    age = rng.randint(4, 12)
-    if age <= 5:
-        length = "very short"
-    elif age <= 7:
-        length = rng.choice(["very short", "short", "short", "medium"])
-    else:
-        length = rng.choice(["short", "medium", "medium", "long"])
-    lo, hi = LENGTH_WORDS[length]
-    wishes = rng.choice([1, 2, 3, 3, 4, 5, 8])
-    if age <= 5:
-        wishes = min(wishes, 4)
-    return {
-        "language": lang,
-        "age": age,
-        "personality": rng.choice(PERSONALITIES),
-        "topic": rng.choice(TOPICS),
-        "family": rng.choice(FAMILIES),
-        "layout": rng.choice(LAYOUTS),
-        "wishes": wishes,
-        "wish_style": rng.choice(WISH_STYLES),
-        "quirks": rng.sample(QUIRKS, rng.choice([0, 1, 1, 2])),
-        "extras": rng.sample(EXTRAS, rng.choice([0, 1, 1, 2])),
-        # younger children misspell more and write shorter letters
-        "spelling_errors": max(0, int(rng.gauss(6 - age / 2, 1.5))),
-        "crossed_out": rng.choice([0, 0, 1, 1, 2]),
-        "length": length,
-        "target_words": rng.randint(lo, hi),
-    }
-
 
 # languages written without spaces get a character count instead of a word count
 CHARS_PER_WORD = {"zh": 1.7, "ja": 2.0}
 
 
+def describe_sibling(s):
+    word = {"m": "brother", "f": "sister"}[s["gender"]]
+    if s["relation"] == "baby":
+        return f"a baby {word} {s['name']}"
+    if s["relation"] == "twin":
+        return f"a twin {word} {s['name']}"
+    return f"an {s['relation']} {word} {s['name']} ({s['age']})" if s["relation"] == "older" \
+        else f"a {s['relation']} {word} {s['name']} ({s['age']})"
+
+
 def user_prompt(p):
     a = "an" if p["age"] in (8, 11, 18) else "a"
+    child = {"m": "boy", "f": "girl"}[p["gender"]]
     parts = [
         f"Write a letter to Santa in {LANGUAGE_NAMES.get(p['language'], p['language'])} "
-        f"by {a} {p['age']}-year-old who is {p['personality']} and {p['family']}.",
-        f"It mentions {p['topic']} and asks for {p['wishes']} gift(s): {p['wish_style']}.",
-        f"Layout: {p['layout']}.",
+        f"by {p['name']}, {a} {p['age']}-year-old {child} who is {p['personality']} and {p['home']}.",
     ]
+    if p["siblings"]:
+        parts.append(f"Siblings: {', '.join(describe_sibling(s) for s in p['siblings'])}.")
+    else:
+        parts.append("No siblings.")
+    if p["pet"]:
+        parts.append(f"Has a {p['pet']['species']} called {p['pet']['name']}.")
+    parts.append("Mention family or pet only if it fits the letter.")
+    wishes = "; ".join(w["label"] + (f" (asks for it by brand: {w['brand']})" if w.get("brand") else "")
+                       for w in p["wishes"])
+    parts.append(f"The letter mentions {p['topic']}. It asks for exactly these {len(p['wishes'])} "
+                 f"gift(s), phrased the way this child would: {wishes}.")
+    parts.append(f"Layout: {p['layout']}. The child signs with their name.")
     if p["quirks"]:
         parts.append(f"The child {' and '.join(p['quirks'])}.")
     if p["extras"]:
@@ -129,26 +99,40 @@ def user_prompt(p):
 MARKUP = re.compile(r"~~[^~\n]+~~|\{[^{}|\n]*\|[^{}\n]*\}")
 
 
-def validate(obj):
-    """Return a list of problems with a generated record (empty when it is usable)."""
+def validate(obj, profile=None):
+    """Return a list of problems with a generated reply (empty when it is usable)."""
     problems = []
     if not isinstance(obj, dict):
         return ["not a JSON object"]
     text = obj.get("text")
     if not isinstance(text, str) or len(text.strip()) < 10:
-        problems.append("text missing or too short")
-        return problems
+        return ["text missing or too short"]
     rest = MARKUP.sub("", text)
     if "~~" in rest:
         problems.append("unbalanced ~~ markup")
     if "{" in rest or "}" in rest or "|" in rest:
         problems.append("stray braces or | outside {written|intended}")
-    child = obj.get("child")
-    if not isinstance(child, dict) or not isinstance(child.get("age"), int):
-        problems.append("child.age missing")
-    if not isinstance(obj.get("wishes"), list):
-        problems.append("wishes is not a list")
+    if not isinstance(obj.get("wishes_written"), list):
+        problems.append("wishes_written is not a list")
+    elif profile and len(obj["wishes_written"]) != len(profile["wishes"]):
+        problems.append(f"{len(obj['wishes_written'])} wishes written, {len(profile['wishes'])} asked for")
+    if profile and profile["name"].casefold() not in parse(text).transcription.casefold():
+        problems.append(f"name {profile['name']} not in the letter")
     return problems
+
+
+def make_record(i, profile, obj, model):
+    """The profile supplies the ground truth for child and wishes; the LLM the text."""
+    return {
+        "id": f"{profile['language']}-{i:06d}",
+        "language": profile["language"],
+        "text": obj["text"],
+        "child": {"name": profile["name"], "age": profile["age"], "gender": profile["gender"]},
+        "wishes": [w["label"] for w in profile["wishes"]],
+        "wishes_written": obj["wishes_written"],
+        "mentions": obj.get("mentions", []),
+        "generation": {"index": i, "model": model, "profile": profile},
+    }
 
 
 def chat(base_url, model, messages, temperature, api_key, timeout=300):
@@ -171,29 +155,36 @@ def parse_reply(content):
     return json.loads(content[start:end + 1])
 
 
-def parse_languages(spec):
-    out = {}
-    for part in spec.split(","):
-        code, _, w = part.partition(":")
-        out[code.strip()] = float(w or 1)
-    return out
+def load_profiles(path):
+    with open(path, encoding="utf-8") as fh:
+        rows = [json.loads(line) for line in fh if line.strip()]
+    return {r.pop("index"): r for r in rows}
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--n", type=int, required=True, help="letters to generate")
+    ap.add_argument("--n", type=int, help="letters to generate (default: all profiles in --profiles)")
+    ap.add_argument("--profiles", help="profiles JSONL from santa_letters.profiles; otherwise drawn on the fly")
     ap.add_argument("--out", required=True, help="JSONL file to append to")
     ap.add_argument("--model", required=True)
     ap.add_argument("--base-url", default="http://localhost:11434/v1", help="default: local Ollama")
     ap.add_argument("--api-key", default=os.environ.get("OPENAI_API_KEY", "none"))
     ap.add_argument("--languages", default="en:0.8,da:0.05,de:0.05,es:0.05,zh:0.05",
-                    help="code:weight,... (see LANGUAGE_NAMES)")
+                    help="code:weight,... (see LANGUAGE_NAMES); ignored with --profiles")
     ap.add_argument("--temperature", type=float, default=0.9)
     ap.add_argument("--retries", type=int, default=3)
-    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--seed", default="0")
     a = ap.parse_args(argv)
 
-    languages = parse_languages(a.languages)
+    if a.profiles:
+        profiles = load_profiles(a.profiles)
+        indexes = sorted(profiles)[:a.n] if a.n else sorted(profiles)
+    else:
+        if not a.n:
+            ap.error("--n is required without --profiles")
+        languages = parse_languages(a.languages)
+        profiles, indexes = None, list(range(a.n))
+
     done = set()                              # resume: indexes already in the file
     if os.path.exists(a.out):
         with open(a.out, encoding="utf-8") as fh:
@@ -201,28 +192,27 @@ def main(argv=None):
 
     failed = 0
     with open(a.out, "a", encoding="utf-8") as out:
-        for i in range(a.n):
+        for i in indexes:
             if i in done:
                 continue
-            p = child_profile(random.Random(f"{a.seed}:{i}"), languages)
+            p = profiles[i] if profiles else profile_for(a.seed, i, languages)
             messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user_prompt(p)}]
             for attempt in range(a.retries):
                 try:
                     obj = parse_reply(chat(a.base_url, a.model, messages, a.temperature, a.api_key))
-                    problems = validate(obj)
+                    problems = validate(obj, p)
                 except Exception as e:
-                    problems = [f"{type(e).__name__}: {e}"]
+                    obj, problems = None, [f"{type(e).__name__}: {e}"]
                 if not problems:
                     break
                 print(f"letter {i} attempt {attempt + 1}: {'; '.join(problems)}", file=sys.stderr)
             else:
                 failed += 1
                 continue
-            record = {"id": f"{p['language']}-{i:06d}", "language": p["language"], **obj,
-                      "generation": {"index": i, "model": a.model, "profile": p}}
+            record = make_record(i, p, obj, a.model)
             out.write(json.dumps(record, ensure_ascii=False) + "\n")
             out.flush()
-            print(f"{i + 1}/{a.n} {record['id']}", file=sys.stderr)
+            print(f"{record['id']} ok", file=sys.stderr)
     print(f"done; {failed} letter(s) failed validation after {a.retries} attempts", file=sys.stderr)
     return 1 if failed else 0
 

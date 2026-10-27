@@ -1,0 +1,947 @@
+language,name,gender,weight,source
+zh,欣怡,f,10,curated-llm
+zh,梓萱,f,10,curated-llm
+zh,诗涵,f,10,curated-llm
+zh,可馨,f,10,curated-llm
+zh,梦琪,f,10,curated-llm
+zh,雨涵,f,10,curated-llm
+zh,语嫣,f,10,curated-llm
+zh,思涵,f,10,curated-llm
+zh,若汐,f,10,curated-llm
+zh,佳怡,f,10,curated-llm
+zh,紫涵,f,10,curated-llm
+zh,雨桐,f,10,curated-llm
+zh,欣妍,f,10,curated-llm
+zh,沐汐,f,10,curated-llm
+zh,安琪,f,10,curated-llm
+zh,梓琪,f,10,curated-llm
+zh,语桐,f,10,curated-llm
+zh,艺涵,f,9,curated-llm
+zh,书涵,f,9,curated-llm
+zh,紫萱,f,9,curated-llm
+zh,梦瑶,f,9,curated-llm
+zh,雅琪,f,9,curated-llm
+zh,诗琪,f,9,curated-llm
+zh,婉婷,f,9,curated-llm
+zh,子萱,f,9,curated-llm
+zh,佳琪,f,9,curated-llm
+zh,雨萱,f,9,curated-llm
+zh,芷若,f,9,curated-llm
+zh,思彤,f,9,curated-llm
+zh,欣然,f,9,curated-llm
+zh,可欣,f,9,curated-llm
+zh,亦菲,f,9,curated-llm
+zh,心怡,f,9,curated-llm
+zh,知意,f,8,curated-llm
+zh,清妍,f,8,curated-llm
+zh,梦洁,f,8,curated-llm
+zh,俊妍,f,8,curated-llm
+zh,若曦,f,8,curated-llm
+zh,梓妍,f,8,curated-llm
+zh,语汐,f,8,curated-llm
+zh,依诺,f,8,curated-llm
+zh,宛彤,f,8,curated-llm
+zh,雨菲,f,8,curated-llm
+zh,艺馨,f,8,curated-llm
+zh,婧怡,f,8,curated-llm
+zh,嘉怡,f,8,curated-llm
+zh,乐瑶,f,8,curated-llm
+zh,沐瑶,f,8,curated-llm
+zh,思琪,f,8,curated-llm
+zh,欣瑶,f,7,curated-llm
+zh,悦宁,f,7,curated-llm
+zh,诗雨,f,7,curated-llm
+zh,紫妍,f,7,curated-llm
+zh,雅涵,f,7,curated-llm
+zh,美琪,f,7,curated-llm
+zh,梦涵,f,7,curated-llm
+zh,佳彤,f,7,curated-llm
+zh,晓萱,f,7,curated-llm
+zh,静怡,f,7,curated-llm
+zh,欣雨,f,7,curated-llm
+zh,芷涵,f,7,curated-llm
+zh,星语,f,7,curated-llm
+zh,筱雅,f,7,curated-llm
+zh,梓璇,f,7,curated-llm
+zh,紫琪,f,7,curated-llm
+zh,若琳,f,6,curated-llm
+zh,馨怡,f,6,curated-llm
+zh,梦雪,f,6,curated-llm
+zh,雨欣,f,6,curated-llm
+zh,思雨,f,6,curated-llm
+zh,晓彤,f,6,curated-llm
+zh,可儿,f,6,curated-llm
+zh,念念,f,6,curated-llm
+zh,悦悦,f,6,curated-llm
+zh,甜甜,f,6,curated-llm
+zh,萌萌,f,6,curated-llm
+zh,灵灵,f,6,curated-llm
+zh,小雨,f,6,curated-llm
+zh,朵朵,f,6,curated-llm
+zh,妞妞,f,6,curated-llm
+zh,糖糖,f,6,curated-llm
+zh,琪琪,f,6,curated-llm
+zh,婷婷,f,5,curated-llm
+zh,瑶瑶,f,5,curated-llm
+zh,佳佳,f,5,curated-llm
+zh,美美,f,5,curated-llm
+zh,圆圆,f,5,curated-llm
+zh,莉莉,f,5,curated-llm
+zh,菲菲,f,5,curated-llm
+zh,丫丫,f,5,curated-llm
+zh,敏敏,f,5,curated-llm
+zh,玲玲,f,5,curated-llm
+zh,彤彤,f,5,curated-llm
+zh,晴晴,f,5,curated-llm
+zh,小美,f,5,curated-llm
+zh,小花,f,5,curated-llm
+zh,小萌,f,5,curated-llm
+zh,小艾,f,5,curated-llm
+zh,小雪,f,4,curated-llm
+zh,小玉,f,4,curated-llm
+zh,小琳,f,4,curated-llm
+zh,欣欣,f,4,curated-llm
+zh,慧慧,f,4,curated-llm
+zh,雯雯,f,4,curated-llm
+zh,蕾蕾,f,4,curated-llm
+zh,娜娜,f,4,curated-llm
+zh,倩倩,f,4,curated-llm
+zh,蓉蓉,f,4,curated-llm
+zh,恬恬,f,4,curated-llm
+zh,萱萱,f,4,curated-llm
+zh,悠悠,f,4,curated-llm
+zh,茜茜,f,4,curated-llm
+zh,冉冉,f,4,curated-llm
+zh,诺诺,f,4,curated-llm
+zh,优优,f,3,curated-llm
+zh,淼淼,f,3,curated-llm
+zh,月月,f,3,curated-llm
+zh,霏霏,f,3,curated-llm
+zh,兮兮,f,3,curated-llm
+zh,柔柔,f,3,curated-llm
+zh,嘉嘉,f,3,curated-llm
+zh,昕昕,f,3,curated-llm
+zh,婉清,f,3,curated-llm
+zh,语彤,f,3,curated-llm
+zh,欣悦,f,3,curated-llm
+zh,梓馨,f,3,curated-llm
+zh,佳音,f,3,curated-llm
+zh,雨墨,f,3,curated-llm
+zh,若溪,f,3,curated-llm
+zh,梦婷,f,3,curated-llm
+zh,子琪,f,2,curated-llm
+zh,梓瞳,f,2,curated-llm
+zh,以沫,f,2,curated-llm
+zh,初夏,f,2,curated-llm
+zh,米粒,f,2,curated-llm
+zh,暖暖,f,2,curated-llm
+zh,乐怡,f,2,curated-llm
+zh,嘉欣,f,2,curated-llm
+zh,小溪,f,2,curated-llm
+zh,小月,f,2,curated-llm
+zh,小叶,f,2,curated-llm
+zh,小夏,f,2,curated-llm
+zh,小琪,f,2,curated-llm
+zh,小妍,f,2,curated-llm
+zh,一一,f,2,curated-llm
+zh,安琪儿,f,2,curated-llm
+zh,子涵,m,10,curated-llm
+zh,浩然,m,10,curated-llm
+zh,宇轩,m,10,curated-llm
+zh,梓轩,m,10,curated-llm
+zh,子轩,m,10,curated-llm
+zh,浩宇,m,10,curated-llm
+zh,俊熙,m,10,curated-llm
+zh,皓轩,m,10,curated-llm
+zh,宇泽,m,10,curated-llm
+zh,梓豪,m,10,curated-llm
+zh,浩轩,m,10,curated-llm
+zh,奕辰,m,10,curated-llm
+zh,沐辰,m,10,curated-llm
+zh,明轩,m,10,curated-llm
+zh,睿泽,m,10,curated-llm
+zh,修远,m,10,curated-llm
+zh,博文,m,10,curated-llm
+zh,致远,m,9,curated-llm
+zh,思远,m,9,curated-llm
+zh,子睿,m,9,curated-llm
+zh,铭轩,m,9,curated-llm
+zh,辰逸,m,9,curated-llm
+zh,煜祺,m,9,curated-llm
+zh,宇航,m,9,curated-llm
+zh,嘉豪,m,9,curated-llm
+zh,俊杰,m,9,curated-llm
+zh,天佑,m,9,curated-llm
+zh,泽宇,m,9,curated-llm
+zh,语晨,m,9,curated-llm
+zh,昊然,m,9,curated-llm
+zh,俊宇,m,9,curated-llm
+zh,子骞,m,9,curated-llm
+zh,文博,m,9,curated-llm
+zh,志远,m,8,curated-llm
+zh,家豪,m,8,curated-llm
+zh,嘉诚,m,8,curated-llm
+zh,宇辰,m,8,curated-llm
+zh,逸轩,m,8,curated-llm
+zh,振宇,m,8,curated-llm
+zh,熠辰,m,8,curated-llm
+zh,皓宇,m,8,curated-llm
+zh,梓睿,m,8,curated-llm
+zh,梓晨,m,8,curated-llm
+zh,一鸣,m,8,curated-llm
+zh,一航,m,8,curated-llm
+zh,承泽,m,8,curated-llm
+zh,承宇,m,8,curated-llm
+zh,立诚,m,8,curated-llm
+zh,向阳,m,8,curated-llm
+zh,弘毅,m,8,curated-llm
+zh,书豪,m,7,curated-llm
+zh,文轩,m,7,curated-llm
+zh,亦凡,m,7,curated-llm
+zh,君豪,m,7,curated-llm
+zh,嘉熙,m,7,curated-llm
+zh,翰林,m,7,curated-llm
+zh,浩铭,m,7,curated-llm
+zh,凯文,m,7,curated-llm
+zh,乐天,m,7,curated-llm
+zh,明哲,m,7,curated-llm
+zh,楚航,m,7,curated-llm
+zh,子豪,m,7,curated-llm
+zh,子瑞,m,7,curated-llm
+zh,钰轩,m,7,curated-llm
+zh,奕博,m,7,curated-llm
+zh,思成,m,7,curated-llm
+zh,伟宸,m,6,curated-llm
+zh,昊天,m,6,curated-llm
+zh,少轩,m,6,curated-llm
+zh,世杰,m,6,curated-llm
+zh,晟睿,m,6,curated-llm
+zh,瑾瑜,m,6,curated-llm
+zh,鹏飞,m,6,curated-llm
+zh,楷瑞,m,6,curated-llm
+zh,宏远,m,6,curated-llm
+zh,博涛,m,6,curated-llm
+zh,智博,m,6,curated-llm
+zh,晓阳,m,6,curated-llm
+zh,天翊,m,6,curated-llm
+zh,熙然,m,6,curated-llm
+zh,修杰,m,6,curated-llm
+zh,云帆,m,6,curated-llm
+zh,紫轩,m,6,curated-llm
+zh,泽楷,m,5,curated-llm
+zh,柏霖,m,5,curated-llm
+zh,韵泽,m,5,curated-llm
+zh,铭泽,m,5,curated-llm
+zh,俊豪,m,5,curated-llm
+zh,子杰,m,5,curated-llm
+zh,梓杰,m,5,curated-llm
+zh,子恒,m,5,curated-llm
+zh,梓宸,m,5,curated-llm
+zh,浩洋,m,5,curated-llm
+zh,博远,m,5,curated-llm
+zh,宇杰,m,5,curated-llm
+zh,彦博,m,5,curated-llm
+zh,书翰,m,5,curated-llm
+zh,子琦,m,5,curated-llm
+zh,佳俊,m,5,curated-llm
+zh,嘉宏,m,4,curated-llm
+zh,景轩,m,4,curated-llm
+zh,靖宇,m,4,curated-llm
+zh,君泽,m,4,curated-llm
+zh,思博,m,4,curated-llm
+zh,宸宇,m,4,curated-llm
+zh,远航,m,4,curated-llm
+zh,柏宇,m,4,curated-llm
+zh,梓洋,m,4,curated-llm
+zh,知行,m,4,curated-llm
+zh,若尘,m,4,curated-llm
+zh,慕白,m,4,curated-llm
+zh,恒宇,m,4,curated-llm
+zh,嘉木,m,4,curated-llm
+zh,沐阳,m,4,curated-llm
+zh,皓然,m,4,curated-llm
+zh,瑞霖,m,4,curated-llm
+zh,奕恒,m,3,curated-llm
+zh,子安,m,3,curated-llm
+zh,浩南,m,3,curated-llm
+zh,品诚,m,3,curated-llm
+zh,铭宇,m,3,curated-llm
+zh,博睿,m,3,curated-llm
+zh,文杰,m,3,curated-llm
+zh,子阳,m,3,curated-llm
+zh,小明,m,3,curated-llm
+zh,壮壮,m,3,curated-llm
+zh,阳阳,m,3,curated-llm
+zh,浩浩,m,3,curated-llm
+zh,轩轩,m,3,curated-llm
+zh,辰辰,m,3,curated-llm
+zh,航航,m,3,curated-llm
+zh,小宇,m,3,curated-llm
+zh,小军,m,2,curated-llm
+zh,小龙,m,2,curated-llm
+zh,小虎,m,2,curated-llm
+zh,小天,m,2,curated-llm
+zh,小浩,m,2,curated-llm
+zh,帅帅,m,2,curated-llm
+zh,泽泽,m,2,curated-llm
+zh,宇宇,m,2,curated-llm
+zh,鑫鑫,m,2,curated-llm
+zh,磊磊,m,2,curated-llm
+zh,豪豪,m,2,curated-llm
+zh,强强,m,2,curated-llm
+zh,凯凯,m,2,curated-llm
+zh,睿睿,m,2,curated-llm
+zh,昊昊,m,2,curated-llm
+zh,腾腾,m,2,curated-llm
+zh,安然,u,6,curated-llm
+zh,星辰,u,6,curated-llm
+zh,子墨,u,6,curated-llm
+zh,思源,u,6,curated-llm
+zh,雨泽,u,6,curated-llm
+zh,梓然,u,6,curated-llm
+zh,沐然,u,6,curated-llm
+zh,亦辰,u,6,curated-llm
+zh,宇涵,u,6,curated-llm
+zh,睿涵,u,6,curated-llm
+zh,一诺,u,6,curated-llm
+zh,梓涵,u,6,curated-llm
+zh,小宝,u,6,curated-llm
+zh,乐乐,u,6,curated-llm
+zh,豆豆,u,6,curated-llm
+zh,果果,u,6,curated-llm
+zh,贝贝,u,6,curated-llm
+zh,欢欢,u,6,curated-llm
+zh,多多,u,6,curated-llm
+zh,点点,u,6,curated-llm
+zh,团团,u,6,curated-llm
+zh,球球,u,6,curated-llm
+zh,皮皮,u,6,curated-llm
+zh,蛋蛋,u,6,curated-llm
+zh,淘淘,u,5,curated-llm
+zh,宝宝,u,5,curated-llm
+zh,晨曦,u,5,curated-llm
+zh,小满,u,5,curated-llm
+zh,小五,u,5,curated-llm
+zh,小七,u,4,curated-llm
+zh,暖阳,u,4,curated-llm
+zh,知夏,u,4,curated-llm
+zh,清欢,u,4,curated-llm
+zh,星河,u,4,curated-llm
+zh,云朵,u,3,curated-llm
+zh,若水,u,3,curated-llm
+zh,子衿,u,3,curated-llm
+zh,安安,u,3,curated-llm
+zh,天天,u,3,curated-llm
+zh,平安,u,2,curated-llm
+zh,小树,u,2,curated-llm
+zh,小米,u,2,curated-llm
+zh,小熊,u,2,curated-llm
+th,ฝน,f,10,curated-llm
+th,มะลิ,f,10,curated-llm
+th,ปลา,f,10,curated-llm
+th,แบม,f,10,curated-llm
+th,ใบเตย,f,10,curated-llm
+th,ใบบัว,f,10,curated-llm
+th,ใบไม้,f,10,curated-llm
+th,ข้าวหอม,f,10,curated-llm
+th,ข้าวฟ่าง,f,10,curated-llm
+th,ข้าวปั้น,f,10,curated-llm
+th,น้ำหวาน,f,10,curated-llm
+th,น้ำใส,f,10,curated-llm
+th,น้ำตาล,f,10,curated-llm
+th,น้ำอ้อย,f,10,curated-llm
+th,น้ำผึ้ง,f,10,curated-llm
+th,น้ำฝน,f,9,curated-llm
+th,ฟ้าใส,f,9,curated-llm
+th,แพรว,f,9,curated-llm
+th,แพร,f,9,curated-llm
+th,พลอย,f,9,curated-llm
+th,พิม,f,9,curated-llm
+th,พิมพ์,f,9,curated-llm
+th,พลอยใส,f,9,curated-llm
+th,ปูเป้,f,9,curated-llm
+th,ปุ๊กกี้,f,9,curated-llm
+th,ปังปอนด์,f,9,curated-llm
+th,ปุยฝ้าย,f,9,curated-llm
+th,ปริม,f,9,curated-llm
+th,ปราง,f,9,curated-llm
+th,ฟาง,f,8,curated-llm
+th,มิ้นท์,f,8,curated-llm
+th,มะปราง,f,8,curated-llm
+th,มะม่วง,f,8,curated-llm
+th,มะนาว,f,8,curated-llm
+th,ส้ม,f,8,curated-llm
+th,ส้มโอ,f,8,curated-llm
+th,สไบ,f,8,curated-llm
+th,สายน้ำ,f,8,curated-llm
+th,สายฝน,f,8,curated-llm
+th,หวาน,f,8,curated-llm
+th,หลิน,f,8,curated-llm
+th,ไหม,f,8,curated-llm
+th,อิง,f,8,curated-llm
+th,อิงฟ้า,f,7,curated-llm
+th,อุ้ม,f,7,curated-llm
+th,อ้อม,f,7,curated-llm
+th,อ้อ,f,7,curated-llm
+th,อ้อน,f,7,curated-llm
+th,เอม,f,7,curated-llm
+th,เอมี่,f,7,curated-llm
+th,แอม,f,7,curated-llm
+th,แอน,f,7,curated-llm
+th,แอนนา,f,7,curated-llm
+th,เอวา,f,7,curated-llm
+th,เอลล่า,f,7,curated-llm
+th,เฟิร์น,f,7,curated-llm
+th,เฟย์,f,7,curated-llm
+th,มายด์,f,7,curated-llm
+th,มุก,f,6,curated-llm
+th,มุกดา,f,6,curated-llm
+th,มิลค์,f,6,curated-llm
+th,ไอริน,f,6,curated-llm
+th,ไอติม,f,6,curated-llm
+th,ไอศกรีม,f,6,curated-llm
+th,ขวัญ,f,6,curated-llm
+th,ขวัญข้าว,f,6,curated-llm
+th,ขนม,f,6,curated-llm
+th,ขนมจีน,f,6,curated-llm
+th,ขนมปัง,f,6,curated-llm
+th,คุกกี้,f,6,curated-llm
+th,คัพเค้ก,f,6,curated-llm
+th,เค้ก,f,6,curated-llm
+th,แคนดี้,f,5,curated-llm
+th,แคท,f,5,curated-llm
+th,จูน,f,5,curated-llm
+th,จีจี้,f,5,curated-llm
+th,จอย,f,5,curated-llm
+th,จุ๋ม,f,5,curated-llm
+th,จิ๊บ,f,5,curated-llm
+th,ชมพู่,f,5,curated-llm
+th,ชมพู,f,5,curated-llm
+th,ชีส,f,5,curated-llm
+th,ซอฟท์,f,5,curated-llm
+th,ซินดี้,f,5,curated-llm
+th,ซันนี่,f,5,curated-llm
+th,เดือน,f,5,curated-llm
+th,ดาว,f,4,curated-llm
+th,ดาวเรือง,f,4,curated-llm
+th,ดอกไม้,f,4,curated-llm
+th,ดอกแก้ว,f,4,curated-llm
+th,ดาริน,f,4,curated-llm
+th,ดีดี้,f,4,curated-llm
+th,ตาล,f,4,curated-llm
+th,ตุ๊กตา,f,4,curated-llm
+th,ทราย,f,4,curated-llm
+th,ทับทิม,f,4,curated-llm
+th,นุ่น,f,4,curated-llm
+th,นีน่า,f,4,curated-llm
+th,นีนี่,f,4,curated-llm
+th,เนย,f,4,curated-llm
+th,เนยใส,f,4,curated-llm
+th,น้ำนม,f,3,curated-llm
+th,นิ้ง,f,3,curated-llm
+th,เบลล์,f,3,curated-llm
+th,เบญ,f,3,curated-llm
+th,บัว,f,3,curated-llm
+th,บุ๋ม,f,3,curated-llm
+th,บีบี,f,3,curated-llm
+th,เบเบ้,f,3,curated-llm
+th,แบมบู,f,3,curated-llm
+th,ปาย,f,3,curated-llm
+th,ปอปอ,f,3,curated-llm
+th,โบว์,f,3,curated-llm
+th,โบนัส,f,3,curated-llm
+th,แอปเปิ้ล,f,3,curated-llm
+th,ลูกน้ำ,f,2,curated-llm
+th,ใบหม่อน,f,2,curated-llm
+th,ลูกปัด,f,2,curated-llm
+th,ลูกพีช,f,2,curated-llm
+th,องุ่น,f,2,curated-llm
+th,แตงโม,f,2,curated-llm
+th,สตรอเบอร์รี่,f,2,curated-llm
+th,นมสด,f,2,curated-llm
+th,กุ๊กไก่,f,2,curated-llm
+th,กิ๊ฟ,f,2,curated-llm
+th,กวาง,f,2,curated-llm
+th,กระต่าย,f,2,curated-llm
+th,เก๋,f,2,curated-llm
+th,เกด,f,2,curated-llm
+th,ต้น,m,10,curated-llm
+th,บอส,m,10,curated-llm
+th,ไอซ์,m,10,curated-llm
+th,เจได,m,10,curated-llm
+th,ภูมิ,m,10,curated-llm
+th,กัน,m,10,curated-llm
+th,กอล์ฟ,m,10,curated-llm
+th,เกม,m,10,curated-llm
+th,ก้อง,m,10,curated-llm
+th,โอม,m,10,curated-llm
+th,ปั้น,m,10,curated-llm
+th,พีท,m,10,curated-llm
+th,พีช,m,10,curated-llm
+th,ไนท์,m,10,curated-llm
+th,มิกซ์,m,9,curated-llm
+th,นนท์,m,9,curated-llm
+th,ปอ,m,9,curated-llm
+th,บิ๊ก,m,9,curated-llm
+th,บีม,m,9,curated-llm
+th,ต้า,m,9,curated-llm
+th,ออฟ,m,9,curated-llm
+th,ฟลุ๊ค,m,9,curated-llm
+th,เฟิร์ส,m,9,curated-llm
+th,เฟรม,m,9,curated-llm
+th,โฟกัส,m,9,curated-llm
+th,ไผ่,m,9,curated-llm
+th,เบนซ์,m,9,curated-llm
+th,เบน,m,9,curated-llm
+th,แบงค์,m,8,curated-llm
+th,บอล,m,8,curated-llm
+th,บุ๊ค,m,8,curated-llm
+th,บัส,m,8,curated-llm
+th,ปอนด์,m,8,curated-llm
+th,ปัน,m,8,curated-llm
+th,ปูน,m,8,curated-llm
+th,ปลาย,m,8,curated-llm
+th,เป้,m,8,curated-llm
+th,เปา,m,8,curated-llm
+th,โปรด,m,8,curated-llm
+th,เจมส์,m,8,curated-llm
+th,แจ็ค,m,8,curated-llm
+th,แจ๊ส,m,7,curated-llm
+th,จอม,m,7,curated-llm
+th,จูเนียร์,m,7,curated-llm
+th,ชิน,m,7,curated-llm
+th,ซัน,m,7,curated-llm
+th,ซีน,m,7,curated-llm
+th,ดิว,m,7,curated-llm
+th,ดอน,m,7,curated-llm
+th,ตูน,m,7,curated-llm
+th,ตั้ม,m,7,curated-llm
+th,ตอง,m,7,curated-llm
+th,เต้ย,m,7,curated-llm
+th,เติ้ล,m,7,curated-llm
+th,เต๋า,m,7,curated-llm
+th,ทอม,m,6,curated-llm
+th,ทีม,m,6,curated-llm
+th,ทรี,m,6,curated-llm
+th,ธันวา,m,6,curated-llm
+th,เนม,m,6,curated-llm
+th,โน้ต,m,6,curated-llm
+th,โนอา,m,6,curated-llm
+th,บอม,m,6,curated-llm
+th,เบสท์,m,6,curated-llm
+th,ปิน,m,6,curated-llm
+th,พล,m,6,curated-llm
+th,พีพี,m,6,curated-llm
+th,ภีม,m,6,curated-llm
+th,ภาม,m,6,curated-llm
+th,ภู,m,5,curated-llm
+th,ภพ,m,5,curated-llm
+th,แพท,m,5,curated-llm
+th,ไมค์,m,5,curated-llm
+th,มาร์ค,m,5,curated-llm
+th,ไม้,m,5,curated-llm
+th,มอส,m,5,curated-llm
+th,แม็ค,m,5,curated-llm
+th,แมน,m,5,curated-llm
+th,ยีน,m,5,curated-llm
+th,ยูโร,m,5,curated-llm
+th,โยชิ,m,5,curated-llm
+th,ริว,m,5,curated-llm
+th,เรน,m,4,curated-llm
+th,เรย์,m,4,curated-llm
+th,ลัคกี้,m,4,curated-llm
+th,ลุค,m,4,curated-llm
+th,วิน,m,4,curated-llm
+th,สกาย,m,4,curated-llm
+th,สปีด,m,4,curated-llm
+th,สายฟ้า,m,4,curated-llm
+th,สิงห์,m,4,curated-llm
+th,สไมล์,m,4,curated-llm
+th,หนึ่ง,m,4,curated-llm
+th,หมี,m,4,curated-llm
+th,อาร์ม,m,4,curated-llm
+th,อาร์ต,m,4,curated-llm
+th,อัพ,m,3,curated-llm
+th,อัน,m,3,curated-llm
+th,เอ็กซ์,m,3,curated-llm
+th,เอส,m,3,curated-llm
+th,เอ็ม,m,3,curated-llm
+th,เอิร์ธ,m,3,curated-llm
+th,เอก,m,3,curated-llm
+th,เอ็ดดี้,m,3,curated-llm
+th,ฮั่น,m,3,curated-llm
+th,ไฮ,m,3,curated-llm
+th,โฮป,m,3,curated-llm
+th,โฮม,m,3,curated-llm
+th,โจ,m,3,curated-llm
+th,ต้นกล้า,m,3,curated-llm
+th,ปุณณ์,m,2,curated-llm
+th,เจ้านาย,m,2,curated-llm
+th,พุฒ,m,2,curated-llm
+th,ฟิวส์,m,2,curated-llm
+th,ธีร์,m,2,curated-llm
+th,เอ๋,m,2,curated-llm
+th,ภัทร,m,2,curated-llm
+th,ไอน์,m,2,curated-llm
+th,ชาร์ป,m,2,curated-llm
+th,ก๊อต,m,2,curated-llm
+th,เกมส์,m,2,curated-llm
+th,นัทธ์,m,2,curated-llm
+th,ตะวัน,m,2,curated-llm
+th,บิว,u,6,curated-llm
+th,มิน,u,6,curated-llm
+th,มีน,u,6,curated-llm
+th,มาย,u,6,curated-llm
+th,เมฆ,u,6,curated-llm
+th,ป๊อป,u,6,curated-llm
+th,ปาล์ม,u,6,curated-llm
+th,ฟิล์ม,u,6,curated-llm
+th,นิว,u,6,curated-llm
+th,นัท,u,6,curated-llm
+th,วิว,u,6,curated-llm
+th,ดรีม,u,6,curated-llm
+th,ออม,u,6,curated-llm
+th,ฟ้า,u,6,curated-llm
+th,กล้า,u,6,curated-llm
+th,พาย,u,6,curated-llm
+th,โอ๊ต,u,6,curated-llm
+th,หมอก,u,6,curated-llm
+th,เดียร์,u,6,curated-llm
+th,ท็อป,u,6,curated-llm
+th,ไนซ์,u,6,curated-llm
+th,ฟอร์ด,u,6,curated-llm
+th,อาย,u,6,curated-llm
+th,เจ,u,5,curated-llm
+th,ปั๋ง,u,5,curated-llm
+th,เกี๊ยว,u,5,curated-llm
+th,ฝ้าย,u,5,curated-llm
+th,น้ำ,u,4,curated-llm
+th,ซิม,u,4,curated-llm
+th,ปุ๊ก,u,4,curated-llm
+th,หมวย,u,4,curated-llm
+th,ติ๊ก,u,4,curated-llm
+th,นุ๊ก,u,3,curated-llm
+th,ปัง,u,3,curated-llm
+th,เพชร,u,3,curated-llm
+th,ฮันนี่,u,3,curated-llm
+th,ต้นหอม,u,2,curated-llm
+th,แป้ง,u,2,curated-llm
+th,ข้าว,u,2,curated-llm
+th,ต้นข้าว,u,2,curated-llm
+vi,Lan,f,10,curated-llm
+vi,Ngọc,f,10,curated-llm
+vi,Linh,f,10,curated-llm
+vi,Hà,f,10,curated-llm
+vi,Hương,f,10,curated-llm
+vi,Mai,f,10,curated-llm
+vi,Trang,f,10,curated-llm
+vi,Thảo,f,10,curated-llm
+vi,Vy,f,10,curated-llm
+vi,Chi,f,10,curated-llm
+vi,My,f,10,curated-llm
+vi,Nhi,f,10,curated-llm
+vi,Ngân,f,10,curated-llm
+vi,Phương,f,10,curated-llm
+vi,Thu,f,10,curated-llm
+vi,Thủy,f,10,curated-llm
+vi,Trâm,f,9,curated-llm
+vi,Trinh,f,9,curated-llm
+vi,Uyên,f,9,curated-llm
+vi,Vân,f,9,curated-llm
+vi,Yến,f,9,curated-llm
+vi,Xuân,f,9,curated-llm
+vi,Diệp,f,9,curated-llm
+vi,Dung,f,9,curated-llm
+vi,Hạnh,f,9,curated-llm
+vi,Hiền,f,9,curated-llm
+vi,Hoa,f,9,curated-llm
+vi,Huyền,f,9,curated-llm
+vi,Khanh,f,9,curated-llm
+vi,Khuê,f,9,curated-llm
+vi,Liên,f,9,curated-llm
+vi,Loan,f,9,curated-llm
+vi,Ly,f,8,curated-llm
+vi,Mỹ,f,8,curated-llm
+vi,Nga,f,8,curated-llm
+vi,Nguyệt,f,8,curated-llm
+vi,Nhung,f,8,curated-llm
+vi,Oanh,f,8,curated-llm
+vi,Quỳnh,f,8,curated-llm
+vi,Quyên,f,8,curated-llm
+vi,San,f,8,curated-llm
+vi,Thơ,f,8,curated-llm
+vi,Thư,f,8,curated-llm
+vi,Tiên,f,8,curated-llm
+vi,Tuyết,f,8,curated-llm
+vi,Hân,f,8,curated-llm
+vi,Hằng,f,8,curated-llm
+vi,Hồng,f,8,curated-llm
+vi,Bảo Anh,f,7,curated-llm
+vi,Gia Hân,f,7,curated-llm
+vi,Bảo Ngọc,f,7,curated-llm
+vi,Minh Anh,f,7,curated-llm
+vi,Khánh Linh,f,7,curated-llm
+vi,Ngọc Anh,f,7,curated-llm
+vi,Diệp Chi,f,7,curated-llm
+vi,Phương Anh,f,7,curated-llm
+vi,Bảo Châu,f,7,curated-llm
+vi,Thảo Nguyên,f,7,curated-llm
+vi,Thảo Vy,f,7,curated-llm
+vi,Ngọc Hân,f,7,curated-llm
+vi,Ngọc Mai,f,7,curated-llm
+vi,Ngọc Diệp,f,7,curated-llm
+vi,Ngọc Linh,f,7,curated-llm
+vi,Khánh Vy,f,7,curated-llm
+vi,Khánh Ngọc,f,6,curated-llm
+vi,Bích Ngọc,f,6,curated-llm
+vi,Hà My,f,6,curated-llm
+vi,Hà Linh,f,6,curated-llm
+vi,Hà Anh,f,6,curated-llm
+vi,Mai Anh,f,6,curated-llm
+vi,Mai Chi,f,6,curated-llm
+vi,Mai Linh,f,6,curated-llm
+vi,Mai Phương,f,6,curated-llm
+vi,Lan Anh,f,6,curated-llm
+vi,Lan Chi,f,6,curated-llm
+vi,Lan Phương,f,6,curated-llm
+vi,Kim Ngân,f,6,curated-llm
+vi,Kim Anh,f,6,curated-llm
+vi,Kim Chi,f,6,curated-llm
+vi,Thu Hà,f,5,curated-llm
+vi,Thu Thảo,f,5,curated-llm
+vi,Thu Trang,f,5,curated-llm
+vi,Thanh Hà,f,5,curated-llm
+vi,Thanh Thảo,f,5,curated-llm
+vi,Thanh Trúc,f,5,curated-llm
+vi,Thanh Vân,f,5,curated-llm
+vi,Thùy Linh,f,5,curated-llm
+vi,Thùy Dương,f,5,curated-llm
+vi,Thùy Trang,f,5,curated-llm
+vi,Tú Anh,f,5,curated-llm
+vi,Tú Linh,f,5,curated-llm
+vi,Tuệ Minh,f,5,curated-llm
+vi,Diễm Quỳnh,f,5,curated-llm
+vi,Diễm My,f,5,curated-llm
+vi,Yến Nhi,f,5,curated-llm
+vi,Yến Vy,f,4,curated-llm
+vi,Tuyết Nhi,f,4,curated-llm
+vi,Quỳnh Anh,f,4,curated-llm
+vi,Quỳnh Chi,f,4,curated-llm
+vi,Quỳnh Như,f,4,curated-llm
+vi,Hải Yến,f,4,curated-llm
+vi,Huyền Trang,f,4,curated-llm
+vi,Huyền Anh,f,4,curated-llm
+vi,Phương Thảo,f,4,curated-llm
+vi,Phương Linh,f,4,curated-llm
+vi,Phương Nhi,f,4,curated-llm
+vi,Phương Uyên,f,4,curated-llm
+vi,Bảo Trân,f,4,curated-llm
+vi,Bảo Trâm,f,4,curated-llm
+vi,Bảo Uyên,f,4,curated-llm
+vi,Bảo Vy,f,4,curated-llm
+vi,Bảo Hân,f,3,curated-llm
+vi,Gia Linh,f,3,curated-llm
+vi,Gia Mẫn,f,3,curated-llm
+vi,Gia Như,f,3,curated-llm
+vi,Ngọc Bích,f,3,curated-llm
+vi,Ngọc Trâm,f,3,curated-llm
+vi,Ngọc Trinh,f,3,curated-llm
+vi,Ngọc Lan,f,3,curated-llm
+vi,Ngọc Hà,f,3,curated-llm
+vi,Ngọc Nhi,f,3,curated-llm
+vi,Minh Thư,f,3,curated-llm
+vi,Minh Khuê,f,3,curated-llm
+vi,Minh Ngọc,f,3,curated-llm
+vi,Minh Hằng,f,3,curated-llm
+vi,Nhã Uyên,f,3,curated-llm
+vi,Nhã Phương,f,3,curated-llm
+vi,Như Quỳnh,f,2,curated-llm
+vi,Như Ý,f,2,curated-llm
+vi,Trà My,f,2,curated-llm
+vi,Trúc Anh,f,2,curated-llm
+vi,Trúc Linh,f,2,curated-llm
+vi,Hồng Ngọc,f,2,curated-llm
+vi,Hồng Nhung,f,2,curated-llm
+vi,Cẩm Tú,f,2,curated-llm
+vi,Cẩm Ly,f,2,curated-llm
+vi,Mỹ Anh,f,2,curated-llm
+vi,Mỹ Linh,f,2,curated-llm
+vi,Mỹ Duyên,f,2,curated-llm
+vi,Mỹ Tâm,f,2,curated-llm
+vi,Hương Giang,f,2,curated-llm
+vi,Hương Ly,f,2,curated-llm
+vi,Minh,m,10,curated-llm
+vi,Huy,m,10,curated-llm
+vi,Khang,m,10,curated-llm
+vi,Bảo,m,10,curated-llm
+vi,Nam,m,10,curated-llm
+vi,Long,m,10,curated-llm
+vi,Hưng,m,10,curated-llm
+vi,Đạt,m,10,curated-llm
+vi,Dũng,m,10,curated-llm
+vi,Hiếu,m,10,curated-llm
+vi,Hoàng,m,10,curated-llm
+vi,Hùng,m,10,curated-llm
+vi,Khôi,m,10,curated-llm
+vi,Kiệt,m,10,curated-llm
+vi,Nghĩa,m,10,curated-llm
+vi,Nhân,m,9,curated-llm
+vi,Phát,m,9,curated-llm
+vi,Phong,m,9,curated-llm
+vi,Quân,m,9,curated-llm
+vi,Quang,m,9,curated-llm
+vi,Sơn,m,9,curated-llm
+vi,Thành,m,9,curated-llm
+vi,Thịnh,m,9,curated-llm
+vi,Toàn,m,9,curated-llm
+vi,Trung,m,9,curated-llm
+vi,Tuấn,m,9,curated-llm
+vi,Việt,m,9,curated-llm
+vi,Vinh,m,9,curated-llm
+vi,Vũ,m,9,curated-llm
+vi,Duy,m,9,curated-llm
+vi,Đức,m,8,curated-llm
+vi,Đăng,m,8,curated-llm
+vi,Bách,m,8,curated-llm
+vi,Bình,m,8,curated-llm
+vi,Cường,m,8,curated-llm
+vi,Hậu,m,8,curated-llm
+vi,Kiên,m,8,curated-llm
+vi,Mạnh,m,8,curated-llm
+vi,Nhật,m,8,curated-llm
+vi,Phú,m,8,curated-llm
+vi,Tài,m,8,curated-llm
+vi,Thắng,m,8,curated-llm
+vi,Thiện,m,8,curated-llm
+vi,Trí,m,8,curated-llm
+vi,Trường,m,8,curated-llm
+vi,Tùng,m,7,curated-llm
+vi,Gia Huy,m,7,curated-llm
+vi,Gia Bảo,m,7,curated-llm
+vi,Bảo Nam,m,7,curated-llm
+vi,Minh Khôi,m,7,curated-llm
+vi,Minh Quân,m,7,curated-llm
+vi,Đức Anh,m,7,curated-llm
+vi,Tuấn Kiệt,m,7,curated-llm
+vi,Hoàng Long,m,7,curated-llm
+vi,Quang Huy,m,7,curated-llm
+vi,Anh Khoa,m,7,curated-llm
+vi,Nhật Minh,m,7,curated-llm
+vi,Bảo Long,m,7,curated-llm
+vi,Hữu Phước,m,7,curated-llm
+vi,Thiên Phúc,m,7,curated-llm
+vi,Tuấn Anh,m,6,curated-llm
+vi,Đăng Khoa,m,6,curated-llm
+vi,Minh Hoàng,m,6,curated-llm
+vi,Bảo Khang,m,6,curated-llm
+vi,Gia Khánh,m,6,curated-llm
+vi,Minh Đức,m,6,curated-llm
+vi,Quốc Bảo,m,6,curated-llm
+vi,Hoàng Nam,m,6,curated-llm
+vi,Anh Tuấn,m,6,curated-llm
+vi,Tiến Dũng,m,6,curated-llm
+vi,Hải Nam,m,6,curated-llm
+vi,Hải Đăng,m,6,curated-llm
+vi,Trung Kiên,m,6,curated-llm
+vi,Thành Đạt,m,6,curated-llm
+vi,Phúc An,m,6,curated-llm
+vi,Khôi Nguyên,m,5,curated-llm
+vi,Gia Phúc,m,5,curated-llm
+vi,Gia Minh,m,5,curated-llm
+vi,Gia Hưng,m,5,curated-llm
+vi,Gia Khang,m,5,curated-llm
+vi,Duy Anh,m,5,curated-llm
+vi,Duy Khang,m,5,curated-llm
+vi,Nhật Nam,m,5,curated-llm
+vi,Nhật Huy,m,5,curated-llm
+vi,Minh Tuấn,m,5,curated-llm
+vi,Minh Nhật,m,5,curated-llm
+vi,Minh Triết,m,5,curated-llm
+vi,Minh Khang,m,5,curated-llm
+vi,Minh Phúc,m,5,curated-llm
+vi,Minh Hiếu,m,5,curated-llm
+vi,Minh Thắng,m,4,curated-llm
+vi,Quốc Anh,m,4,curated-llm
+vi,Quốc Khánh,m,4,curated-llm
+vi,Quốc Việt,m,4,curated-llm
+vi,Thiên Bảo,m,4,curated-llm
+vi,Thiên Long,m,4,curated-llm
+vi,Trọng Nghĩa,m,4,curated-llm
+vi,Trọng Phúc,m,4,curated-llm
+vi,Tấn Phát,m,4,curated-llm
+vi,Tấn Tài,m,4,curated-llm
+vi,Tuấn Minh,m,4,curated-llm
+vi,Tuấn Hùng,m,4,curated-llm
+vi,Việt Anh,m,4,curated-llm
+vi,Việt Hoàng,m,4,curated-llm
+vi,Đình Phúc,m,4,curated-llm
+vi,Đình Khôi,m,3,curated-llm
+vi,Hữu Nghĩa,m,3,curated-llm
+vi,Hữu Thắng,m,3,curated-llm
+vi,Hồng Phúc,m,3,curated-llm
+vi,Hồng Quân,m,3,curated-llm
+vi,Công Minh,m,3,curated-llm
+vi,Công Danh,m,3,curated-llm
+vi,Chí Thanh,m,3,curated-llm
+vi,Chí Bảo,m,3,curated-llm
+vi,An Khang,m,3,curated-llm
+vi,Xuân Bách,m,3,curated-llm
+vi,Xuân Hải,m,3,curated-llm
+vi,Anh Đức,m,3,curated-llm
+vi,Anh Dũng,m,3,curated-llm
+vi,Anh Quân,m,3,curated-llm
+vi,Anh Khôi,m,2,curated-llm
+vi,Đại Nghĩa,m,2,curated-llm
+vi,Thế Anh,m,2,curated-llm
+vi,Thế Vinh,m,2,curated-llm
+vi,Hải Phong,m,2,curated-llm
+vi,Hải Long,m,2,curated-llm
+vi,Phúc Lâm,m,2,curated-llm
+vi,Phúc Khang,m,2,curated-llm
+vi,Nam Phong,m,2,curated-llm
+vi,Nam Khánh,m,2,curated-llm
+vi,Khánh Duy,m,2,curated-llm
+vi,Khánh Hưng,m,2,curated-llm
+vi,Lâm,m,2,curated-llm
+vi,Tú,m,2,curated-llm
+vi,Dương,m,2,curated-llm
+vi,Anh,u,6,curated-llm
+vi,Hải Anh,u,6,curated-llm
+vi,Hoàng Anh,u,6,curated-llm
+vi,Thiên Ân,u,6,curated-llm
+vi,An Nhiên,u,6,curated-llm
+vi,Khánh,u,6,curated-llm
+vi,Tâm,u,6,curated-llm
+vi,Giang,u,6,curated-llm
+vi,Kim,u,6,curated-llm
+vi,Nguyên,u,6,curated-llm
+vi,Thanh,u,6,curated-llm
+vi,Bảo An,u,6,curated-llm
+vi,Khánh An,u,6,curated-llm
+vi,Gia An,u,6,curated-llm
+vi,Nhật Anh,u,6,curated-llm
+vi,Bình An,u,6,curated-llm
+vi,An,u,6,curated-llm
+vi,Ân,u,6,curated-llm
+vi,Phúc,u,6,curated-llm
+vi,Lộc,u,6,curated-llm
+vi,Tuệ,u,6,curated-llm
+vi,Quân Anh,u,6,curated-llm
+vi,Minh Châu,u,6,curated-llm
+vi,Hạ,u,5,curated-llm
+vi,Sương,u,5,curated-llm
+vi,Thiên,u,5,curated-llm
+vi,Bảo Bảo,u,5,curated-llm
+vi,Tường Vi,u,4,curated-llm
+vi,Đan,u,4,curated-llm
+vi,Việt Hà,u,4,curated-llm
+vi,Thái,u,4,curated-llm
+vi,Tuyền,u,4,curated-llm
+vi,Thiên Kim,u,3,curated-llm
+vi,Nhã,u,3,curated-llm
+vi,Trúc,u,3,curated-llm
+vi,Nhiên,u,3,curated-llm
+vi,Vĩnh An,u,2,curated-llm
+vi,Ngọc Ánh,u,2,curated-llm
+vi,Hải,u,2,curated-llm
+vi,Dương Anh,u,2,curated-llm
