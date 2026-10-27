@@ -42,9 +42,12 @@ uv run python -m santa_letters.batch letters.jsonl out/run1 --variants 2
 
 What it does per letter:
 
-- draws a child profile (language, age 4 to 12, personality, topic, number of
-  wishes, how many misspellings and crossed-out words) so a small model does
-  not write the same letter every time; the profile is saved with the record
+- draws a child profile so a small model does not write the same letter every
+  time: language, age 4 to 12, personality, family, topic, layout (list,
+  run-on paragraph, ...), number and style of wishes, writing quirks, extras
+  (a P.S., doubting Santa, bargaining, ...), misspellings and crossings-out,
+  and a word target scaled by age (characters for Chinese and Japanese).
+  The profile is saved with the record
 - asks for one JSON object (see the system prompt in `santa_letters/generate.py`)
 - validates it (JSON shape, balanced markup) and retries up to `--retries` times
 - appends to `--out`; rerunning the same command resumes where it stopped

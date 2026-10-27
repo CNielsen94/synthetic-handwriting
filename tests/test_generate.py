@@ -23,6 +23,21 @@ def test_parse_reply_tolerates_fences():
     assert generate.parse_reply("```json\n" + json.dumps(GOOD) + "\n```") == GOOD
 
 
+def test_profiles_have_age_appropriate_word_targets_and_vary():
+    import random
+    profiles = [generate.child_profile(random.Random(f"0:{i}"), {"en": 1.0}) for i in range(300)]
+    for p in profiles:
+        lo, hi = generate.LENGTH_WORDS[p["length"]]
+        assert lo <= p["target_words"] <= hi
+        if p["age"] <= 5:
+            assert p["target_words"] <= 30 and p["wishes"] <= 4
+        prompt = generate.user_prompt(p)
+        assert f"about {p['target_words']} words" in prompt
+        assert ".." not in prompt and "a 8-" not in prompt and "a 11-" not in prompt
+    combos = {(p["personality"], p["topic"], p["layout"], p["wish_style"]) for p in profiles}
+    assert len(combos) > 280
+
+
 def test_profiles_are_deterministic_per_index():
     import random
     langs = {"en": 1.0, "da": 1.0}
