@@ -35,6 +35,28 @@ def test_wishes_fit_age_and_spread_over_categories():
             assert g["age_min"] <= p["age"] <= g["age_max"]
 
 
+def test_wishes_never_assume_a_family_member_or_pet_the_child_lacks():
+    gifts = {g["id"]: g for g in profiles.gifts_table()}
+    required = 0
+    for p in [profiles.profile_for("req", i, LANGS) for i in range(3000)]:
+        for w in p["wishes"]:
+            req = gifts[w["id"]]["requires"]
+            if req:
+                required += 1
+                assert profiles.satisfies(req, p["siblings"], p["pet"]), (w["label"], p["siblings"], p["pet"])
+    assert required > 0                        # those wishes still get drawn when they fit
+    assert not profiles.satisfies("dog", [], {"species": "cat", "name": "x"})
+    assert not profiles.satisfies("younger_sister", [{"gender": "f", "relation": "older"}], None)
+    assert profiles.satisfies("baby_sister", [{"gender": "f", "relation": "baby"}], None)
+
+
+def test_length_target_leaves_room_for_the_wishes():
+    for p in SAMPLE:
+        assert p["target_words"] >= 8 + 4 * len(p["wishes"])
+        if p["age"] <= 5:
+            assert len(p["wishes"]) <= 3
+
+
 def test_names_are_in_the_letters_script_and_varied():
     from santa_letters.fonts import char_script
     for p in SAMPLE:

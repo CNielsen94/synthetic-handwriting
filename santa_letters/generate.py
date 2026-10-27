@@ -44,7 +44,7 @@ Answer with ONE JSON object and nothing else:
 - No emoji. Plain characters only."""
 
 # languages written without spaces get a character count instead of a word count
-CHARS_PER_WORD = {"zh": 1.7, "ja": 2.0}
+CHARS_PER_WORD = {"zh": 1.7, "ja": 2.0, "th": 5.0}
 
 
 def describe_sibling(s):

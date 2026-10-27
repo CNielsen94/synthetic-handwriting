@@ -141,8 +141,22 @@ def pick_pet(rng, language):
     return {"species": species, "name": name}
 
 
-def pick_wishes(rng, age, k):
-    pool = [g for g in gifts_table() if g["age_min"] <= age <= g["age_max"]]
+def satisfies(requires, siblings, pet):
+    """Whether a wish that assumes a family member or pet ("a bed for our dog",
+    "for my little sister's cough to go away") fits this child."""
+    if not requires:
+        return True
+    if requires in PETS or requires == "fish":
+        return bool(pet) and pet["species"] == requires
+    gender = "f" if "sister" in requires else "m"
+    relations = {"baby_": {"baby"}, "younger_": {"younger", "baby"}}
+    wanted = next((rel for prefix, rel in relations.items() if requires.startswith(prefix)), None)
+    return any(s["gender"] == gender and (wanted is None or s["relation"] in wanted) for s in siblings)
+
+
+def pick_wishes(rng, age, k, siblings, pet):
+    pool = [g for g in gifts_table() if g["age_min"] <= age <= g["age_max"]
+            and satisfies(g["requires"], siblings, pet)]
     chosen, per_category = [], {}
     while len(chosen) < k and pool:
         g = rng.choices(pool, weights=[x["weight"] for x in pool])[0]
@@ -171,26 +185,30 @@ def make_profile(rng, languages):
     lo, hi = LENGTH_WORDS[length]
     k = rng.choice(WISH_COUNTS)
     if age <= 5:
-        k = min(k, 4)
+        k = min(k, 3)
+    siblings = pick_siblings(rng, lang, age, name)
+    pet = pick_pet(rng, lang)
+    wishes = pick_wishes(rng, age, k, siblings, pet)
     return {
         "language": lang,
         "age": age,
         "gender": gender,
         "name": name,
         "home": rng.choice(HOMES),
-        "siblings": pick_siblings(rng, lang, age, name),
-        "pet": pick_pet(rng, lang),
+        "siblings": siblings,
+        "pet": pet,
         "personality": rng.choice(PERSONALITIES),
         "topic": rng.choice(TOPICS),
         "layout": rng.choice(LAYOUTS),
-        "wishes": pick_wishes(rng, age, k),
+        "wishes": wishes,
         "quirks": rng.sample(QUIRKS, rng.choice([0, 1, 1, 2])),
         "extras": rng.sample(EXTRAS, rng.choice([0, 1, 1, 2])),
         # younger children misspell more and write shorter letters
         "spelling_errors": max(0, int(rng.gauss(6 - age / 2, 1.5))),
         "crossed_out": rng.choice([0, 0, 1, 1, 2]),
         "length": length,
-        "target_words": rng.randint(lo, hi),
+        # a greeting, a signature and a few words per wish set a floor on any letter
+        "target_words": max(rng.randint(lo, hi), 8 + 4 * len(wishes) + rng.randint(0, 10)),
     }
 
 
