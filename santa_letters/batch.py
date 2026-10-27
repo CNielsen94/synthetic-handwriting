@@ -1,0 +1,127 @@
+"""Render a JSONL file of letters into images plus ground-truth labels.
+
+    python -m santa_letters.batch letters.jsonl out/ [--variants 3] [--workers 8] [--seed 0]
+
+Input, one JSON object per line:
+    {"id": "dk-0001",            optional; defaults to the line number
+     "text": "Dear Santa, ...",   required; markup as in santa_letters.markup
+     "language": "en",            optional, copied to the label
+     ...anything else...}         copied to the label under "labels"
+
+Output:
+    out/images/<id>_<variant>.jpg
+    out/labels/<id>_<variant>.json
+    out/manifest.jsonl            one row per render, including failures
+
+Renders are deterministic in (seed, id, variant), and existing outputs are
+skipped, so an interrupted run can be restarted with the same command.
+"""
+import argparse
+import json
+import os
+import random
+import re
+import sys
+import time
+from multiprocessing import Pool
+
+from .fonts import UnsupportedText
+from .markup import parse
+from .render import render_letter
+from .writing import LayoutOverflow
+
+RESERVED = {"id", "text", "language"}
+
+
+def safe_id(s):
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", str(s))[:80]
+
+
+def render_one(job):
+    record, variant, out_dir, font_dir, base_seed, overwrite = job
+    rid = safe_id(record["id"])
+    stem = f"{rid}_{variant}"
+    image_rel, label_rel = f"images/{stem}.jpg", f"labels/{stem}.json"
+    row = {"id": record["id"], "variant": variant, "image": image_rel, "label": label_rel}
+    if not overwrite and os.path.exists(os.path.join(out_dir, label_rel)):
+        return {**row, "status": "skipped"}
+    seed = f"{base_seed}:{record['id']}:{variant}"
+    try:
+        text = record.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("record has no text")
+        letter = parse(text)
+        image, meta = render_letter(letter, font_dir, random.Random(seed))
+    except (UnsupportedText, LayoutOverflow, ValueError) as e:
+        return {**row, "image": None, "label": None, "status": "error", "error": str(e)}
+    image.save(os.path.join(out_dir, image_rel), quality=95)
+    label = {
+        "id": record["id"], "variant": variant, "image": image_rel,
+        "language": record.get("language"),
+        "transcription": letter.transcription,
+        "transcription_with_deletions": letter.transcription_with_deletions,
+        "intended_text": letter.intended_text,
+        "spelling_errors": letter.spelling_errors,
+        "labels": {k: v for k, v in record.items() if k not in RESERVED},
+        "render": {"seed": seed, "image_size": list(image.size), **meta},
+    }
+    tmp = os.path.join(out_dir, label_rel + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(label, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, os.path.join(out_dir, label_rel))   # label last: its presence marks the render done
+    return {**row, "status": "ok"}
+
+
+def read_records(path):
+    records = []
+    with open(path, encoding="utf-8") as fh:
+        for n, line in enumerate(fh, 1):
+            if not line.strip():
+                continue
+            rec = json.loads(line)
+            rec.setdefault("id", f"letter_{n:06d}")
+            records.append(rec)
+    ids = [r["id"] for r in records]
+    dupes = {i for i in ids if ids.count(i) > 1}
+    if dupes:
+        raise SystemExit(f"duplicate ids in {path}: {sorted(dupes)[:5]}")
+    return records
+
+
+def run(input_path, out_dir, font_dir="fonts", variants=1, workers=None, seed=0, overwrite=False):
+    records = read_records(input_path)
+    os.makedirs(os.path.join(out_dir, "images"), exist_ok=True)
+    os.makedirs(os.path.join(out_dir, "labels"), exist_ok=True)
+    jobs = [(r, k, out_dir, font_dir, seed, overwrite) for r in records for k in range(variants)]
+    workers = workers or max(1, (os.cpu_count() or 2) - 1)
+    counts = {"ok": 0, "skipped": 0, "error": 0}
+    t0 = time.time()
+    with Pool(workers) as pool, open(os.path.join(out_dir, "manifest.jsonl"), "a", encoding="utf-8") as man:
+        for i, row in enumerate(pool.imap_unordered(render_one, jobs), 1):
+            counts[row["status"]] += 1
+            if row["status"] != "skipped":
+                man.write(json.dumps(row, ensure_ascii=False) + "\n")
+                man.flush()
+            if row["status"] == "error":
+                print(f"error {row['id']}#{row['variant']}: {row['error']}", file=sys.stderr)
+            if i % 50 == 0 or i == len(jobs):
+                print(f"{i}/{len(jobs)} done, {counts}, {time.time() - t0:.0f}s", file=sys.stderr)
+    return counts
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("input")
+    ap.add_argument("out_dir")
+    ap.add_argument("--fonts", default="fonts")
+    ap.add_argument("--variants", type=int, default=1, help="renders per letter")
+    ap.add_argument("--workers", type=int)
+    ap.add_argument("--seed", default="0")
+    ap.add_argument("--overwrite", action="store_true")
+    a = ap.parse_args(argv)
+    counts = run(a.input, a.out_dir, a.fonts, a.variants, a.workers, a.seed, a.overwrite)
+    return 1 if counts["error"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
