@@ -146,13 +146,14 @@ def draw_unit(layer, text, x, baseline, font, ink, writer, mess, rng, grain):
     pen origin at (x, baseline), deformed so that no two copies match.
     With the pen hand the glyph's skeleton is redrawn by the simulated pen;
     if tracing gives nothing for a glyph with ink, the font glyph is used.
-    Returns (drawn mirrored, fell back to the font glyph)."""
+    Returns (drawn mirrored, fell back to the font glyph, page box of the ink
+    drawn as (x0, y0, x1, y1), or None if nothing visible was drawn)."""
     arr, ox, by = font.render(text)
     h, w = arr.shape
     rows = np.nonzero(arr.max(axis=1) > 0)[0]
     cols = np.nonzero(arr.max(axis=0) > 0)[0]
     if not len(rows):
-        return False, False
+        return False, False, None
     pen_drawn = fell_back = False
     if writer.get("hand") == "pen":
         strokes, _, _ = strokes_for(font.path, text, font.size)
@@ -214,38 +215,55 @@ def draw_unit(layer, text, x, baseline, font, ink, writer, mess, rng, grain):
         g = grain[gy:gy + h, gx:gx + w]
         out[:g.shape[0], :g.shape[1]] *= g
     colour = Image.new("RGBA", (w, h), ink)
-    colour.putalpha(Image.fromarray((out * ink[3]).astype(np.uint8)))
+    alpha = (out * ink[3]).astype(np.uint8)
+    colour.putalpha(Image.fromarray(alpha))
     px, py = int(round(x - ox)), int(round(baseline - by))
+    ys, xs = np.nonzero(alpha > 8)
+    ink_box = (px + xs.min(), py + ys.min(), px + xs.max() + 1, py + ys.max() + 1) if len(ys) else None
     if px < 0 or py < 0 or px + w > W or py + h > H:
         colour = colour.crop((max(0, -px), max(0, -py), min(w, W - px), min(h, H - py)))
         px, py = max(px, 0), max(py, 0)
     layer.alpha_composite(colour, (px, py))
-    return mirrored, fell_back
+    return mirrored, fell_back, ink_box
 
 
 def scribble(d, x0, x1, y, rng, ink, h):
+    """Cross out x0..x1 around height y. Returns the page box (x0, y0, x1, y1) of its ink."""
+    drawn = []
     style = rng.choice(["strike", "double", "loops"])
     if style in ("strike", "double"):
         for k in range(1 if style == "strike" else 2):
             yy = y + rng.uniform(-h * 0.3, h * 0.3) + k * h * 0.5
-            d.line([(x0 - rng.uniform(0, 10), yy + rng.uniform(-4, 4)),
-                    ((x0 + x1) / 2, yy + rng.uniform(-3, 3)),
-                    (x1 + rng.uniform(0, 12), yy + rng.uniform(-6, 6))],
-                   fill=ink, width=rng.randint(3, 5), joint="curve")
-        return
-    # back-and-forth loops, two uneven passes
-    for _ in range(2):
-        pts = []
-        x = x0 - rng.uniform(0, 8)
-        up = rng.random() < 0.5
-        while x < x1 + 6:
-            pts.append((x, y + (-1 if up else 1) * h * rng.uniform(0.4, 1.1) + rng.uniform(-4, 4)))
-            x += rng.uniform(4, 14)
-            up = not up
-        d.line(pts, fill=ink, width=rng.randint(2, 4), joint="curve")
+            pts = [(x0 - rng.uniform(0, 10), yy + rng.uniform(-4, 4)),
+                   ((x0 + x1) / 2, yy + rng.uniform(-3, 3)),
+                   (x1 + rng.uniform(0, 12), yy + rng.uniform(-6, 6))]
+            width = rng.randint(3, 5)
+            d.line(pts, fill=ink, width=width, joint="curve")
+            drawn.append((pts, width))
+    else:
+        # back-and-forth loops, two uneven passes
+        for _ in range(2):
+            pts = []
+            x = x0 - rng.uniform(0, 8)
+            up = rng.random() < 0.5
+            while x < x1 + 6:
+                pts.append((x, y + (-1 if up else 1) * h * rng.uniform(0.4, 1.1) + rng.uniform(-4, 4)))
+                x += rng.uniform(4, 14)
+                up = not up
+            width = rng.randint(2, 4)
+            d.line(pts, fill=ink, width=width, joint="curve")
+            drawn.append((pts, width))
+    xs = [px for pts, _ in drawn for px, _ in pts]
+    ys = [py for pts, _ in drawn for _, py in pts]
+    pad = max(w for _, w in drawn)
+    return min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad
 
 
 # ---------------------------------------------------------------- the letter
+
+def union(box, other):
+    return [min(box[0], other[0]), min(box[1], other[1]), max(box[2], other[2]), max(box[3], other[3])]
+
 
 def row_text(items):
     """A row's visible text in logical (reading) order: crossed-out units left out,
@@ -366,7 +384,8 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
                 if crossed and cross_start is None:
                     cross_start = x
                 if not crossed and cross_start is not None:
-                    scribble(d, cross_start, x, line_base - xh / 2, rng, pen["colour"] + (235,), xh * 0.8)
+                    box = union(box, scribble(d, cross_start, x, line_base - xh / 2, rng,
+                                              pen["colour"] + (235,), xh * 0.8))
                     cross_start = None
                 if not text:
                     break
@@ -377,19 +396,22 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
                 pressure = rng.uniform(0.55, 0.85) if pencil else rng.uniform(0.75, 1.0)
                 ink = tuple(min(255, max(0, int(c + rng.uniform(-10, 10)))) for c in pen["colour"]) + (int(255 * pressure),)
                 unit_font = get_font(font_for(text), size)
-                was_mirrored, fell_back = draw_unit(layer, text, x, y, unit_font, ink, writer, mess, rng, grain)
+                was_mirrored, fell_back, ink_box = draw_unit(layer, text, x, y, unit_font, ink, writer, mess,
+                                                             rng, grain)
                 if was_mirrored:
                     mirrored.append({"char": text, "word": item["text"], "line": r})
                 pen_fallbacks += fell_back
-                # crossed-out units are left out of the text but their ink is in the box
-                box = [min(box[0], x), min(box[1], y - unit_font.ascent),
-                       max(box[2], x + adv), max(box[3], y + unit_font.descent)]
+                # the box follows the ink actually drawn; crossed-out units are left out
+                # of the text, but their ink is in the box
+                if ink_box:
+                    box = union(box, ink_box)
                 x += adv
             x += g
         if box[0] < box[2]:
+            pad = 5                                           # the layer is blurred slightly afterwards
             row_boxes.append({"text": row_text(items), "page_box": [
-                max(0, int(box[0]) - 6), max(0, int(box[1]) - 6),
-                min(W, int(math.ceil(box[2])) + 6), min(H, int(math.ceil(box[3])) + 6)]})
+                max(0, int(box[0]) - pad), max(0, int(box[1]) - pad),
+                min(W, int(math.ceil(box[2])) + pad), min(H, int(math.ceil(box[3])) + pad)]})
     layer = layer.filter(ImageFilter.GaussianBlur(0.6 if pencil else 0.7))
     return layer, {"font_size": base_size, "lines_used": len(rows), "mirrored_chars": mirrored, "rows": row_boxes,
                    "pen_fallback_units": pen_fallbacks,

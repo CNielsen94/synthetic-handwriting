@@ -164,6 +164,10 @@ Markup inside `text`:
   camera settings, page corners in the photo)
 - `manifest.jsonl`: one row per render, including failures and their reason
 
+`--lines DIR` also cuts every line out twice (from the flat page and from the
+photo, straightened), 64 px high, with its visible text in `DIR/lines.jsonl`;
+lines made only of crossed-out words are not exported. Resumable like the rest.
+
 `--variants N` renders each letter N times with different hand, paper and
 camera. Renders are deterministic in `(--seed, id, variant)`; finished renders
 are skipped on a rerun, so an interrupted batch resumes with the same command.

@@ -44,7 +44,9 @@ def render_one(job):
     stem = f"{rid}_{variant}"
     image_rel, label_rel = f"images/{stem}.jpg", f"labels/{stem}.json"
     row = {"id": record["id"], "variant": variant, "image": image_rel, "label": label_rel}
-    if not overwrite and os.path.exists(os.path.join(out_dir, label_rel)):
+    sidecar = os.path.join(lines_dir, f"{stem}.jsonl") if lines_dir else None
+    done = os.path.exists(os.path.join(out_dir, label_rel)) and (sidecar is None or os.path.exists(sidecar))
+    if not overwrite and done:
         return {**row, "status": "skipped"}
     seed = f"{base_seed}:{record['id']}:{variant}"
     try:
@@ -70,10 +72,12 @@ def render_one(job):
     tmp = os.path.join(out_dir, label_rel + ".tmp")
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(label, fh, ensure_ascii=False, indent=1)
-    line_rows = []
     if lines_dir:
         page = rendered[2]
+        line_rows = []
         for k, line in enumerate(meta["lines"]):
+            if not line["text"]:
+                continue        # only crossed-out words: a scribble with no text to learn
             flat = os.path.join(lines_dir, f"{stem}_{k}_flat.png")
             photo = os.path.join(lines_dir, f"{stem}_{k}_photo.png")
             crop_flat(page, line["page_box"]).save(flat)
@@ -81,8 +85,12 @@ def render_one(job):
             line_rows.append({"id": record["id"], "variant": variant, "line": k, "text": line["text"],
                               "flat": flat, "photo": photo, "language": record.get("language"),
                               "hand": meta["hand"]})
+        # this item's own index, written before the label so a finished item always has it
+        with open(sidecar + ".tmp", "w", encoding="utf-8") as fh:
+            fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in line_rows)
+        os.replace(sidecar + ".tmp", sidecar)
     os.replace(tmp, os.path.join(out_dir, label_rel))   # label last: its presence marks the render done
-    return {**row, "status": "ok", "lines": line_rows}
+    return {**row, "status": "ok"}
 
 
 def read_records(path):
@@ -111,12 +119,8 @@ def run(input_path, out_dir, font_dir="fonts", variants=1, workers=None, seed=0,
     workers = workers or max(1, (os.cpu_count() or 2) - 1)
     counts = {"ok": 0, "skipped": 0, "error": 0}
     t0 = time.time()
-    lines_out = open(os.path.join(lines_dir, "lines.jsonl"), "a", encoding="utf-8") if lines_dir else None
     with Pool(workers) as pool, open(os.path.join(out_dir, "manifest.jsonl"), "a", encoding="utf-8") as man:
         for i, row in enumerate(pool.imap_unordered(render_one, jobs), 1):
-            # workers save the crops; only this process writes the index, so no interleaved lines
-            for line in row.pop("lines", []):
-                lines_out.write(json.dumps(line, ensure_ascii=False) + "\n")
             counts[row["status"]] += 1
             if row["status"] != "skipped":
                 man.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -125,9 +129,21 @@ def run(input_path, out_dir, font_dir="fonts", variants=1, workers=None, seed=0,
                 print(f"error {row['id']}#{row['variant']}: {row['error']}", file=sys.stderr)
             if i % 50 == 0 or i == len(jobs):
                 print(f"{i}/{len(jobs)} done, {counts}, {time.time() - t0:.0f}s", file=sys.stderr)
-    if lines_out:
-        lines_out.close()
+    if lines_dir:
+        rebuild_lines_index(lines_dir)
     return counts
+
+
+def rebuild_lines_index(lines_dir):
+    """lines.jsonl from every item's own index, so a lost or partial index is
+    always restored by the next run."""
+    names = sorted(f for f in os.listdir(lines_dir) if f.endswith(".jsonl") and f != "lines.jsonl")
+    tmp = os.path.join(lines_dir, "lines.jsonl.tmp")
+    with open(tmp, "w", encoding="utf-8") as out:
+        for name in names:
+            with open(os.path.join(lines_dir, name), encoding="utf-8") as fh:
+                out.write(fh.read())
+    os.replace(tmp, os.path.join(lines_dir, "lines.jsonl"))
 
 
 def main(argv=None):
