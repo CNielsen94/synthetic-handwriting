@@ -205,10 +205,16 @@ About 10,000 renders per hour on a 12-core laptop.
 Each letter gets one child's hand (messiness, slant, letter width, pen
 pressure, spacing, how often letters are mirrored), and every character is
 deformed separately within it, so no two copies of a letter match. Writing
-gets messier down the page. Then: lined, squared or plain paper, sometimes
-torn from a spiral pad; pen or pencil; coffee rings; fold creases; and a
-phone photo with perspective, a curling sheet, shadows, uneven light, white
-balance, noise and JPEG compression.
+gets messier down the page. Then: lined, squared or plain paper with fibres
+and grain, sometimes yellowed from the edges with foxing spots; pen or
+pencil, which may bleed into cheap paper; coffee rings, splashes, water
+marks, fingerprints and eraser smears, all built from noise so none comes
+out round; a spiral-torn edge, punched holes, a torn-off or dog-eared corner,
+small rips (all kept clear of the writing); crumpling that the writing bends
+with; fold creases; and a phone photo with perspective, a curling sheet,
+shadows, uneven light, white balance, noise and JPEG compression.
+
+![Before and after the paper wear layer](docs/images/realism_before_after.jpg)
 
 ## Scripts
 
