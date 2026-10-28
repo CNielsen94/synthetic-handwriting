@@ -27,6 +27,7 @@ from multiprocessing import Pool
 
 from .fonts import UnsupportedText
 from .markup import parse
+from .lines import crop_flat, crop_photo
 from .render import render_letter
 from .writing import LayoutOverflow
 
@@ -38,7 +39,7 @@ def safe_id(s):
 
 
 def render_one(job):
-    record, variant, out_dir, font_dir, base_seed, overwrite = job
+    record, variant, out_dir, font_dir, base_seed, overwrite, lines_dir = job
     rid = safe_id(record["id"])
     stem = f"{rid}_{variant}"
     image_rel, label_rel = f"images/{stem}.jpg", f"labels/{stem}.json"
@@ -51,7 +52,8 @@ def render_one(job):
         if not isinstance(text, str) or not text.strip():
             raise ValueError("record has no text")
         letter = parse(text)
-        image, meta = render_letter(letter, font_dir, random.Random(seed))
+        rendered = render_letter(letter, font_dir, random.Random(seed), keep_page=bool(lines_dir))
+        image, meta = rendered[0], rendered[1]
     except (UnsupportedText, LayoutOverflow, ValueError) as e:
         return {**row, "image": None, "label": None, "status": "error", "error": str(e)}
     image.save(os.path.join(out_dir, image_rel), quality=95)
@@ -68,8 +70,19 @@ def render_one(job):
     tmp = os.path.join(out_dir, label_rel + ".tmp")
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(label, fh, ensure_ascii=False, indent=1)
+    line_rows = []
+    if lines_dir:
+        page = rendered[2]
+        for k, line in enumerate(meta["lines"]):
+            flat = os.path.join(lines_dir, f"{stem}_{k}_flat.png")
+            photo = os.path.join(lines_dir, f"{stem}_{k}_photo.png")
+            crop_flat(page, line["page_box"]).save(flat)
+            crop_photo(image, line["photo_quad"]).save(photo)
+            line_rows.append({"id": record["id"], "variant": variant, "line": k, "text": line["text"],
+                              "flat": flat, "photo": photo, "language": record.get("language"),
+                              "hand": meta["hand"]})
     os.replace(tmp, os.path.join(out_dir, label_rel))   # label last: its presence marks the render done
-    return {**row, "status": "ok"}
+    return {**row, "status": "ok", "lines": line_rows}
 
 
 def read_records(path):
@@ -88,16 +101,22 @@ def read_records(path):
     return records
 
 
-def run(input_path, out_dir, font_dir="fonts", variants=1, workers=None, seed=0, overwrite=False):
+def run(input_path, out_dir, font_dir="fonts", variants=1, workers=None, seed=0, overwrite=False, lines_dir=None):
     records = read_records(input_path)
     os.makedirs(os.path.join(out_dir, "images"), exist_ok=True)
     os.makedirs(os.path.join(out_dir, "labels"), exist_ok=True)
-    jobs = [(r, k, out_dir, font_dir, seed, overwrite) for r in records for k in range(variants)]
+    if lines_dir:
+        os.makedirs(lines_dir, exist_ok=True)
+    jobs = [(r, k, out_dir, font_dir, seed, overwrite, lines_dir) for r in records for k in range(variants)]
     workers = workers or max(1, (os.cpu_count() or 2) - 1)
     counts = {"ok": 0, "skipped": 0, "error": 0}
     t0 = time.time()
+    lines_out = open(os.path.join(lines_dir, "lines.jsonl"), "a", encoding="utf-8") if lines_dir else None
     with Pool(workers) as pool, open(os.path.join(out_dir, "manifest.jsonl"), "a", encoding="utf-8") as man:
         for i, row in enumerate(pool.imap_unordered(render_one, jobs), 1):
+            # workers save the crops; only this process writes the index, so no interleaved lines
+            for line in row.pop("lines", []):
+                lines_out.write(json.dumps(line, ensure_ascii=False) + "\n")
             counts[row["status"]] += 1
             if row["status"] != "skipped":
                 man.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -106,6 +125,8 @@ def run(input_path, out_dir, font_dir="fonts", variants=1, workers=None, seed=0,
                 print(f"error {row['id']}#{row['variant']}: {row['error']}", file=sys.stderr)
             if i % 50 == 0 or i == len(jobs):
                 print(f"{i}/{len(jobs)} done, {counts}, {time.time() - t0:.0f}s", file=sys.stderr)
+    if lines_out:
+        lines_out.close()
     return counts
 
 
@@ -118,8 +139,9 @@ def main(argv=None):
     ap.add_argument("--workers", type=int)
     ap.add_argument("--seed", default="0")
     ap.add_argument("--overwrite", action="store_true")
+    ap.add_argument("--lines", help="also export every line as a flat and a photo crop, with lines.jsonl, here")
     a = ap.parse_args(argv)
-    counts = run(a.input, a.out_dir, a.fonts, a.variants, a.workers, a.seed, a.overwrite)
+    counts = run(a.input, a.out_dir, a.fonts, a.variants, a.workers, a.seed, a.overwrite, a.lines)
     return 1 if counts["error"] else 0
 
 

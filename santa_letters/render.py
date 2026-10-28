@@ -288,4 +288,6 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None):
         "paper": paper, "pen": pen, "writer": writer, **writing,
         "stains": stains, "folds": folds, "camera": camera, "lines": lines,
     }
+    if keep_page:
+        return photo, meta, page          # page: after wear (stains, folds), before the camera
     return photo, meta
