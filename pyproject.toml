@@ -9,6 +9,7 @@ dependencies = [
     "fonttools>=4.40",
     "uharfbuzz>=0.56.4",
     "freetype-py>=2.5.1",
+    "scikit-image>=0.25.2",
 ]
 
 [dependency-groups]
