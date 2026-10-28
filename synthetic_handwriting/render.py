@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from .fonts import RTL, choose_font, dominant_script, load_registry
+from . import scene
 from .pen.skeleton import pen_ok
 from .wear import add_edges, add_folds, add_stains, add_texture, add_wrinkles, bleed_ink
 from .writing import H, LEFT_MARGIN, W, LayoutOverflow, bilinear, choose_pen, make_writer, write_text
@@ -66,29 +67,27 @@ def homography(src, dst):
     return np.append(h, 1).reshape(3, 3)
 
 
-def table_background(w, h, rng):
-    kind = rng.choice(["wood", "desk", "carpet"])
-    r = np.random.default_rng(rng.randint(0, 2**31))
-    if kind == "wood":
-        base = np.array(rng.choice([(120, 82, 52), (150, 110, 70), (95, 65, 45)]), np.float32)
-        # grain: noise that varies across planks and is stretched along them
-        streaks = Image.fromarray((r.random((h // 3, 12)) * 255).astype(np.uint8))
-        streaks = np.asarray(streaks.resize((w, h), Image.Resampling.BICUBIC), np.float32) / 255 - 0.5
-        fine = Image.fromarray((r.random((h, 60)) * 255).astype(np.uint8))
-        fine = np.asarray(fine.resize((w, h), Image.Resampling.BILINEAR), np.float32) / 255 - 0.5
-        tex = 1 + 0.18 * streaks + 0.06 * fine + r.normal(0, 0.02, (h, w))
-        plank = rng.randint(260, 420)
-        for y0 in range(rng.randint(0, plank), h, plank):
-            tex[y0:y0 + 3] *= 0.55                   # seam between planks
-            tex[y0 + 3:y0 + plank] *= rng.uniform(0.9, 1.1)
-    elif kind == "desk":
-        base = np.array(rng.choice([(210, 210, 205), (60, 60, 65), (230, 225, 215)]), np.float32)
-        tex = 1 + r.normal(0, 0.02, (h, w))
-    else:
-        base = np.array(rng.choice([(140, 40, 40), (70, 90, 120), (110, 110, 100)]), np.float32)
-        tex = 1 + r.normal(0, 0.12, (h, w))
-    img = (base[None, None, :] * tex[..., None]).clip(0, 255)
-    return Image.fromarray(img.astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2)), kind
+def table_photo(u, v, rng):
+    """The table top as the camera sees it. u, v: where each photo pixel lands in the
+    page's plane, so the table shares the page's perspective."""
+    s = scene.TEXELS_PER_PAGE_PX
+    u0, v0 = float(u.min()) - 2, float(v.min()) - 2
+    th, tw = int((float(v.max()) - v0) * s) + 4, int((float(u.max()) - u0) * s) + 4
+    kind = scene.pick_surface(rng)
+    tex, table = scene.surface_texture(kind, th, tw, rng)
+    bg = bilinear(tex, (u - u0) * s, (v - v0) * s)
+    if table["gloss"] > 0:
+        # a glossy top shows a soft, blurred reflection of a window or lamp
+        h, w = u.shape
+        m = Image.new("L", (w, h), 0)
+        ex, ey = rng.uniform(0, w), rng.uniform(0, h)
+        rx, ry = rng.uniform(150, 450), rng.uniform(250, 700)
+        ImageDraw.Draw(m).ellipse([ex - rx, ey - ry, ex + rx, ey + ry], fill=255)
+        m = np.asarray(m.filter(ImageFilter.GaussianBlur(rng.uniform(60, 140))), np.float32) / 255
+        bg = bg + table["gloss"] * rng.uniform(15, 40) * m[..., None]
+    bg = np.asarray(Image.fromarray(np.clip(bg, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8)),
+                    np.float32)
+    return bg, table
 
 
 def photograph(page, rng, folds_h):
@@ -120,6 +119,7 @@ def photograph(page, rng, folds_h):
     den = Hm[2, 0] * xx + Hm[2, 1] * yy + Hm[2, 2]
     u = (Hm[0, 0] * xx + Hm[0, 1] * yy + Hm[0, 2]) / den
     v = (Hm[1, 0] * xx + Hm[1, 1] * yy + Hm[1, 2]) / den
+    table_u, table_v = u.copy(), v.copy()          # the table lies flat in the page's plane
     # the sheet does not lie flat: gentle waves, stronger bulge near the folds
     v += rng.uniform(2, 8) * np.sin(u / W * math.pi * rng.uniform(1, 2.5) + rng.uniform(0, 6))
     for c in folds_h:
@@ -128,11 +128,12 @@ def photograph(page, rng, folds_h):
     warped = bilinear(np.asarray(page, np.float32), u, v)
     alpha = warped[..., 3:4] / 255
 
-    bg, bg_kind = table_background(out_w, out_h, rng)
-    bg = np.asarray(bg, np.float32)
+    bg, table = table_photo(table_u, table_v, rng)
+    shadow = (rng.uniform(4, 14), rng.uniform(4, 14))
+    bg, clutter, _ = scene.add_clutter(bg, alpha[..., 0], rng, shadow, unit=pw / 21)
     # drop shadow of the sheet
     sh = Image.fromarray((alpha[..., 0] * 255).astype(np.uint8))
-    sh = sh.transform(sh.size, Image.Transform.AFFINE, (1, 0, -rng.uniform(4, 14), 0, 1, -rng.uniform(4, 14)))
+    sh = sh.transform(sh.size, Image.Transform.AFFINE, (1, 0, -shadow[0], 0, 1, -shadow[1]))
     sh = np.asarray(sh.filter(ImageFilter.GaussianBlur(10)), np.float32)[..., None] / 255
     bg = bg * (1 - 0.45 * sh)
     img = bg * (1 - alpha) + warped[..., :3] * alpha
@@ -161,7 +162,7 @@ def photograph(page, rng, folds_h):
     quality = rng.randint(55, 85)
     buf = io.BytesIO()
     photo.save(buf, "JPEG", quality=quality)
-    meta = {"background": bg_kind, "rotation_deg": round(rot, 2), "keystone": round(keystone, 3),
+    meta = {"background": table["kind"], "table": table, "clutter": clutter, "rotation_deg": round(rot, 2), "keystone": round(keystone, 3),
             "phone_shadow": phone_shadow, "white_balance": wb, "jpeg_quality": quality,
             "page_corners": [[round(a), round(b)] for a, b in corners],
             # page -> photo, for mapping line boxes; render_letter removes it from the metadata
