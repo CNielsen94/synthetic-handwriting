@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from .fonts import RTL, choose_font, dominant_script, load_registry
 from .pen.skeleton import pen_ok
+from .wear import add_stains
 from .writing import H, LEFT_MARGIN, W, LayoutOverflow, bilinear, choose_pen, make_writer, write_text
 
 SIZE_STEPS = [1.0, 0.85, 0.72, 0.6]   # narrower ruling and smaller writing until the letter fits
@@ -60,37 +61,6 @@ def make_paper(rng, scale=1.0, rtl=False):
 
 
 # ---------------------------------------------------------------- wear
-
-def add_stains(page, rng):
-    arr = np.asarray(page, np.float32)
-    stains = []
-    for _ in range(rng.choice([0, 0, 1, 1, 2])):
-        m = Image.new("L", (W, H), 0)
-        dm = ImageDraw.Draw(m)
-        cx, cy = rng.uniform(0, W), rng.uniform(0, H)
-        if rng.random() < 0.6:                       # mug ring
-            kind = "ring"
-            r = rng.uniform(110, 170)
-            for _ in range(3):
-                rr = r + rng.uniform(-6, 6)
-                dm.ellipse([cx - rr, cy - rr * 1.02, cx + rr, cy + rr * 1.02],
-                           outline=rng.randint(90, 160), width=rng.randint(5, 11))
-            inner = Image.new("L", (W, H), 0)
-            ImageDraw.Draw(inner).ellipse([cx - r, cy - r, cx + r, cy + r], fill=rng.randint(15, 40))
-            m = Image.fromarray(np.maximum(np.asarray(m), np.asarray(inner)))
-        else:                                        # splash / smudge
-            kind = "splash"
-            for _ in range(rng.randint(6, 20)):
-                ox, oy, rr = rng.gauss(0, 60), rng.gauss(0, 60), rng.uniform(10, 55)
-                dm.ellipse([cx + ox - rr, cy + oy - rr, cx + ox + rr, cy + oy + rr], fill=rng.randint(40, 110))
-        m = m.filter(ImageFilter.GaussianBlur(rng.uniform(2, 6)))
-        a = np.asarray(m, np.float32)[..., None] / 255 * rng.uniform(0.5, 0.9)
-        stain = np.array(rng.choice([(140, 95, 50), (120, 80, 45), (170, 140, 90)]), np.float32)
-        # stain darkens what is under it, ink included
-        arr[..., :3] = arr[..., :3] * (1 - a) + stain * a * (arr[..., :3] / 255) ** 0.5
-        stains.append({"kind": kind, "center": [round(cx), round(cy)]})
-    return Image.fromarray(arr.clip(0, 255).astype(np.uint8), "RGBA"), stains
-
 
 def add_folds(page, rng):
     """Letter folded in thirds (and sometimes in half across): creases + panel shading."""
