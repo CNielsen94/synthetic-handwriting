@@ -287,21 +287,134 @@ def _pencil(rng, unit):
     return _rgba(rgb, alpha), 1.0
 
 
+PEN_MARKS = ["1.0 mm", "0.7", "FINE", "MEDIUM", "BALL POINT", "0.5 mm", "M"]
+PEN_INKS = [(30, 50, 140), (25, 25, 30), (175, 30, 35), (30, 110, 60)]
+
+
+def _room(rng, n):
+    """Where the light and the window are, as seen in anything shiny lying here."""
+    return {"tilt": rng.uniform(-0.6, 0.6), "centre": rng.uniform(-0.9, 0.9), "width": rng.uniform(0.15, 0.45),
+            "along": (np.clip(0.55 + 0.7 * _wave(n, rng.randint(3, 9), rng), 0, 1)
+                      * _smoothstep(np.abs(_wave(n, rng.randint(2, 5), rng)), 0.0, 0.12))[None, :]}
+
+
+def _shine(theta, colour, room, gloss, sharp=1.0, matte=0.0):
+    """Shade a surface whose normal leans theta (radians) across the object: diffuse
+    light from the room's tilt, plus the window mirrored in it. sharp narrows the
+    reflection (metal), matte spreads and dims it (rubber)."""
+    diffuse = np.clip(np.cos(theta - room["tilt"]), 0, 1)
+    phi = 2 * theta
+    soft = 0.08 + 0.4 * matte
+    window = _smoothstep(room["width"] / sharp - np.abs(phi - room["centre"]), -soft, soft) * room["along"] + 0.08
+    fresnel = 0.05 + 0.95 * (1 - np.cos(theta)) ** 5
+    spec = gloss * window * (0.6 + 3 * fresnel) * (1 - 0.8 * matte)
+    return colour * (0.28 + 0.78 * diffuse)[..., None] + 255 * spec[..., None]
+
+
 def _pen(rng, unit):
-    y, x, d, h, n = _stick(rng, unit, rng.uniform(13, 15), 0.9)
-    colour = np.array(rng.choice([(30, 50, 140), (25, 25, 30), (235, 235, 235), (180, 30, 35)]), np.float32)
-    tip = 1.4 * unit
-    half = np.where(x < tip, d / 2 * (0.25 + 0.75 * np.clip(x / tip, 0, 1)), d / 2)
-    alpha = _smoothstep(half - np.abs(y), -0.7, 0.7)
-    roll = np.clip(np.cos(np.pi * y / (2 * half + 1e-3)), 0, 1)
-    shade = 0.45 + 0.65 * roll + 0.5 * np.exp(-((y + d * 0.18) / (d * 0.07)) ** 2)
-    rgb = colour * shade[..., None]
-    metal = np.array((175, 175, 180), np.float32) * shade[..., None]
-    rgb = np.where((x < tip)[..., None], metal, rgb)
-    # the cap's clip runs along the top
-    clip = (x > n - 5.5 * unit) & (x < n - 0.6 * unit) & (np.abs(y + d * 0.55) < d * 0.13)
-    rgb = np.where(clip[..., None], metal * 1.1, rgb)
-    alpha = np.maximum(alpha, clip.astype(np.float32))
+    """A ballpoint: a click pen, a stick pen with its cap posted on the back, or a
+    clear hexagonal one with the ink tube showing through."""
+    kind = rng.choices(["click", "capped", "clear"], weights=[45, 30, 25])[0]
+    y, x, d, h, n = _stick(rng, unit, rng.uniform(13.5, 15), 0.92)
+    rr = d / 2
+    room = _room(rng, n)
+    ink = np.array(rng.choice(PEN_INKS), np.float32)
+    barrel = np.array(rng.choice([(25, 25, 30), (30, 55, 150), (190, 30, 40), (238, 238, 236), (40, 115, 80),
+                                  (235, 190, 40), (120, 125, 130)]), np.float32)
+    silver = np.array((200, 200, 198), np.float32)
+    cm = unit
+    cone_end = rng.uniform(0.9, 1.3) * cm
+    grip_end = cone_end + (rng.uniform(2.5, 3.5) * cm if kind == "click" else 0)
+    # radius along the pen
+    rad = np.full(n, rr, np.float32)
+    xs = np.arange(n, dtype=np.float32)
+    rad = np.where(xs < cone_end, 0.08 * cm + (rr * 0.95 - 0.08 * cm) * np.clip(xs / cone_end, 0, 1) ** 0.8, rad)
+    rad = np.where(xs < 0.12 * cm, 0.04 * cm, rad)
+    if kind == "click":
+        rad = np.where((xs >= cone_end) & (xs < grip_end), rr * 1.06, rad)
+        rad = np.where(xs > n - 0.6 * cm, 0.26 * cm, rad)                  # the plunger
+        rad = np.where((xs > n - 1.2 * cm) & (xs <= n - 0.6 * cm), rr * 0.88, rad)
+    cap_start = n - rng.uniform(4.5, 5.5) * cm
+    if kind == "capped":
+        rad = np.where(xs > cap_start, rr * 1.12, rad)
+        rad = np.where(xs > n - 0.3 * cm, rr * 1.12 * np.sqrt(np.clip((n - xs) / (0.3 * cm), 0, 1)), rad)
+    radius = rad[None, :] * np.ones((h, 1), np.float32)
+    alpha = _smoothstep(radius - np.abs(y), -0.7, 0.7)
+    theta = np.arcsin(np.clip(y / np.maximum(radius, 1e-3), -0.999, 0.999))
+    peel = _fine(h, n, rng, 1.8)
+
+    rgb = _shine(theta, barrel, room, rng.uniform(0.3, 0.55)) * (1 + 0.01 * peel)[..., None]
+    if kind == "clear":
+        # clear hexagonal barrel: faint tint, bright face edges, the ink tube inside
+        face, _ = _hex_profile(y, radius)
+        col = np.where(face == 0, 0.0, face * math.pi / 3)
+        theta = gaussian_filter1d(col, 0.05 * d, axis=0)
+        clear = _shine(theta, np.array((225, 230, 235), np.float32), room, 0.5)
+        edges = np.exp(-((np.abs(y) - radius / 2) / 0.9) ** 2) + 0.7 * np.exp(-((np.abs(y) - radius * 0.93) / 1.1) ** 2)
+        tube = (np.abs(y) < 0.14 * rr) & (x > cone_end + 0.3 * cm) & (x < n - 1.2 * cm)
+        tube_rgb = ink * (0.7 + 0.3 * np.cos(np.pi * y / (0.3 * rr)))[..., None]
+        body_alpha = np.clip(0.22 + 0.6 * edges + 0.5 * np.clip(clear.mean(axis=2) / 255 - 0.9, 0, 1), 0, 1)
+        rgb = np.where(tube[..., None], tube_rgb, clear + 40 * edges[..., None])
+        alpha = alpha * np.where(tube, 0.95, body_alpha)
+        plug = x > n - 0.6 * cm
+        rgb = np.where(plug[..., None], _shine(np.arcsin(np.clip(y / rr, -0.999, 0.999)), ink, room, 0.3), rgb)
+        alpha = np.where(plug, _smoothstep(rr * 0.9 - np.abs(y), -0.7, 0.7), alpha)
+    if kind == "click":
+        grip = (x >= cone_end) & (x < grip_end)
+        ribs = 1 + 0.14 * np.sin(2 * math.pi * x / (0.13 * cm))
+        rubber = _shine(theta, ink * 0.7 + 20, room, 0.15, matte=0.8) * ribs[..., None]
+        rgb = np.where(grip[..., None], rubber, rgb)
+        rgb = np.where((x > n - 0.6 * cm)[..., None], _shine(theta, ink, room, 0.4), rgb)
+    if kind == "capped":
+        cap = x > cap_start
+        rgb = np.where(cap[..., None], _shine(theta, ink, room, rng.uniform(0.3, 0.5)), rgb)
+        rgb *= (1 - 0.3 * np.exp(-((x - cap_start) / (0.04 * cm)) ** 2))[..., None]
+    # the writing end: a cone (metal on most pens) ending in the ball
+    metal_cone = kind != "clear" and rng.random() < 0.7
+    cone_colour = silver if metal_cone else (barrel if kind != "clear" else np.array((230, 232, 235), np.float32))
+    cone = _shine(theta, cone_colour, room, 0.8 if metal_cone else 0.4, sharp=2.0 if metal_cone else 1.0)
+    rgb = np.where((x < cone_end)[..., None], cone, rgb)
+    if kind == "clear":
+        alpha = np.where(x < cone_end, alpha * np.where(x < 0.35 * cm, 1.0, 0.6), alpha)
+    rgb = np.where((x < 0.12 * cm)[..., None], silver * 0.8, rgb)
+    # printed text along the barrel
+    mark = Image.new("L", (n, h), 0)
+    size = max(6, int(rr * 0.7))
+    if kind == "clear":
+        size = max(5, int(rr * 0.45))
+    row = h / 2 - size * 0.6 - (rr * 0.5 if kind == "clear" else 0)      # beside the ink tube on a clear pen
+    ImageDraw.Draw(mark).text((rng.uniform(0.35, 0.55) * n, row), rng.choice(PEN_MARKS),
+                              fill=255, font=ImageFont.load_default(size=size))
+    mark = np.asarray(mark, np.float32) / 255 * (np.abs(y) < rr * 0.85)
+    dark_print = barrel.mean() >= 140 or kind == "clear"
+    ink_print = np.array((40, 40, 45) if dark_print else (240, 240, 240), np.float32)
+    rgb = rgb * (1 - mark[..., None]) + ink_print * mark[..., None]
+    alpha = np.maximum(alpha, mark)
+    # the clip, a strip of metal or plastic lying along the back half, often rolled to one side
+    if kind != "clear":
+        cy = rr * rng.uniform(-0.9, 0.9)
+        x0c = (cap_start if kind == "capped" else n - rng.uniform(5, 6) * cm) + 0.4 * cm
+        x1c = n - (0.4 if kind == "capped" else 0.9) * cm
+        # a raised strip fixed at the back, its free tip pointing to the writing end,
+        # where it widens into a rounded, thicker end
+        t = np.clip((x1c - x) / (x1c - x0c), 0, 1)
+        cw = 0.11 * cm * (1 + 0.35 * _smoothstep(t, 0.75, 1.0))
+        inside = (x > x0c - cw) & (x < x1c)
+        tip = np.hypot(np.minimum(x - x0c, 0), y - cy)
+        clip_a = _smoothstep(cw - np.abs(y - cy), -0.6, 0.6) * (x < x1c) * _smoothstep(cw - tip, -0.6, 0.6) * inside
+        across = np.clip((y - cy) / cw, -1, 1)
+        clip_theta = np.arcsin(across) * 0.9 + math.asin(np.clip(cy / rr, -1, 1)) * 0.6
+        metal_clip = rng.random() < 0.6
+        clip_rgb = _shine(clip_theta, silver if metal_clip else ink, room, 0.9 if metal_clip else 0.45,
+                          sharp=2.0 if metal_clip else 1.0)
+        clip_rgb *= (1 - 0.25 * np.exp(-((x - x1c) / (0.05 * cm)) ** 2))[..., None]   # where it bends off the body
+        # it stands off the barrel, so it throws a sharp shadow to one side, wider towards its free tip
+        side = 1 if room["tilt"] < 0 else -1
+        gap = (0.05 + 0.12 * t) * cm
+        shadow = _smoothstep(cw - np.abs(y - cy - side * gap), -1.2, 1.2) * (x > x0c - 0.5 * cw) * (x < x1c)
+        rgb *= (1 - 0.45 * shadow * (1 - clip_a))[..., None]
+        rgb = rgb * (1 - clip_a[..., None]) + clip_rgb * clip_a[..., None]
+        alpha = np.maximum(alpha, clip_a)
     return _rgba(rgb, alpha), 1.3
 
 
