@@ -5,11 +5,13 @@ exactly. Each stage returns what it chose; render_letter() collects that as meta
 """
 import io
 import math
+import os
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from .fonts import RTL, choose_font
+from .fonts import RTL, choose_font, dominant_script, load_registry
+from .pen.skeleton import pen_ok
 from .writing import H, LEFT_MARGIN, W, LayoutOverflow, bilinear, choose_pen, make_writer, write_text
 
 SIZE_STEPS = [1.0, 0.85, 0.72, 0.6]   # narrower ruling and smaller writing until the letter fits
@@ -41,8 +43,10 @@ def make_paper(rng, scale=1.0, rtl=False):
             d.line([(x, 0), (x, H)], fill=(185, 200, 215), width=1)
         for y in range(top % sq, H, sq):
             d.line([(0, y), (W, y)], fill=(185, 200, 215), width=1)
-    np.random.seed(rng.randint(0, 2**31))     # Image.effect_noise has no seed of its own
-    noise = Image.effect_noise((W, H), 18).convert("RGB")
+    # paper grain from a seeded generator (PIL's effect_noise uses C rand(), which
+    # nothing seeds, so repeated renders in one process came out different)
+    grain = np.random.default_rng(rng.randint(0, 2**31)).normal(128, 18, (H, W))
+    noise = Image.fromarray(np.clip(grain, 0, 255).astype(np.uint8)).convert("RGB")
     paper = Image.blend(paper, noise, 0.06).convert("RGBA")
 
     # torn out of a spiral notebook: ragged left edge
@@ -229,12 +233,22 @@ def photograph(page, rng, folds_h):
 
 # ---------------------------------------------------------------- all together
 
-def render_letter(letter, font_dir, rng):
-    """letter: markup.Letter. Returns (PIL image, render metadata)."""
+def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None):
+    """letter: markup.Letter. Returns (PIL image, render metadata).
+    hand forces "pen" or "glyph", font forces a font file name; both default to
+    a random choice. keep_page also returns the flat page (see lines.py)."""
     all_text = "".join(c for line in letter.lines for w in line for c, _ in w["chars"])
-    font_path, script, handwriting = choose_font(all_text, font_dir, rng)
+    if font:
+        font_path, script = os.path.join(font_dir, font), dominant_script(all_text)
+        handwriting = load_registry(font_dir)[font]["handwriting"]
+    else:
+        font_path, script, handwriting = choose_font(all_text, font_dir, rng)
     pen = choose_pen(rng)
     writer = make_writer(rng)
+    if hand:
+        writer["hand"] = hand
+    if not pen_ok(font_path):
+        writer["hand"] = "glyph"
     for size_factor in SIZE_STEPS:
         try:
             paper_img, paper = make_paper(rng, size_factor, rtl=script in RTL)
@@ -252,6 +266,7 @@ def render_letter(letter, font_dir, rng):
     photo, camera = photograph(page, rng, folds_h)
     meta = {
         "font": font_path.split("/")[-1], "font_is_handwriting": handwriting,
+        "hand": writer["hand"], "pen_writer": writer["pen"] if writer["hand"] == "pen" else None,
         "script": script, "size_factor": size_factor,
         "paper": paper, "pen": pen, "writer": writer, **writing,
         "stains": stains, "folds": folds, "camera": camera,

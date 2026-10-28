@@ -64,6 +64,19 @@ def test_pressure_release_lightens_the_end_of_a_stroke():
     assert abs(end0 - start0) < 0.05
 
 
+def test_pressure_flows_across_strokes_without_jumps():
+    # a letter is traced as several strokes; the darkness must not snap back
+    # to full where one stroke continues another
+    pen, _ = mods()
+    halves = [np.array([[20, 50], [100, 50]], np.float32), np.array([[100, 50], [180, 50]], np.float32)]
+    w = {**pen.sample_pen_writer(random.Random(3), 0.0), "wobble": 0, "tremor": 0, "overshoot": 0,
+         "rounding": 0, "speed_width": 0, "nib": 8, "attack": 0.0, "release": 1.0}
+    cols = pen.draw(halves, (100, 200), 100, w, random.Random(0)).max(axis=0)
+    steps = np.abs(np.diff(cols[25:175]))
+    assert steps.max() < 0.08                       # a gradient, no step
+    assert cols[25:45].mean() - cols[155:175].mean() > 0.2
+
+
 def test_empty_strokes_draw_nothing():
     pen, _ = mods()
     assert pen.draw([], (50, 50), 100, pen.sample_pen_writer(random.Random(0), 0.5), random.Random(0)).sum() == 0

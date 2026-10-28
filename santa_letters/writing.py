@@ -8,11 +8,16 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from .fonts import MID_CHAR, RTL, SIZE_PROBES, WORD_LEVEL, char_script, covers, fallback_font
+from .pen.pen import draw as pen_draw
+from .pen.pen import sample_pen_writer
+from .pen.skeleton import strokes_for
 from .shaping import get_font
 
 W, H = 1700, 2200          # page, roughly A4 at 200 dpi
 LEFT_MARGIN = 230
 BOTTOM_LIMIT = H - 90
+
+PEN_HAND_SHARE = 0.7
 
 # letters young children often write mirrored; the ground truth stays unmirrored
 MIRRORABLE = set("sSzZjJNdb2379")
@@ -51,6 +56,9 @@ def make_writer(rng):
         "mirror_p": rng.choice([0, 0, 0, 0.04, 0.1]),
         "retrace_p": round(rng.uniform(0, 0.06), 3),
         "blob_p": round(rng.uniform(0, 0.04), 3),
+        # most letters are drawn by the simulated pen; the rest by distorting font glyphs
+        "hand": "pen" if rng.random() < PEN_HAND_SHARE else "glyph",
+        "pen": sample_pen_writer(rng, rng.random()),
     }
 
 
@@ -136,13 +144,22 @@ def visual_order(dirs, rtl_para):
 def draw_unit(layer, text, x, baseline, font, ink, writer, mess, rng, grain):
     """Draw one unit (a character, or a whole word for joining scripts) with its
     pen origin at (x, baseline), deformed so that no two copies match.
-    Returns True when it was drawn mirrored."""
+    With the pen hand the glyph's skeleton is redrawn by the simulated pen;
+    if tracing gives nothing for a glyph with ink, the font glyph is used.
+    Returns (drawn mirrored, fell back to the font glyph)."""
     arr, ox, by = font.render(text)
     h, w = arr.shape
     rows = np.nonzero(arr.max(axis=1) > 0)[0]
     cols = np.nonzero(arr.max(axis=0) > 0)[0]
     if not len(rows):
-        return False
+        return False, False
+    pen_drawn = fell_back = False
+    if writer.get("hand") == "pen":
+        strokes, _, _ = strokes_for(font.path, text, font.size)
+        if strokes:
+            arr, pen_drawn = pen_draw(strokes, arr.shape, font.size, writer["pen"], rng), True
+        else:
+            fell_back = True
     cx, cy = (cols[0] + cols[-1]) / 2, (rows[0] + rows[-1]) / 2
 
     # per-unit affine: rotation, stretch, shear (and sometimes a mirror)
@@ -172,12 +189,14 @@ def draw_unit(layer, text, x, baseline, font, ink, writer, mess, rng, grain):
     out = bilinear(arr, u, v)
 
     # stroke weight: re-threshold a blurred glyph at a lower/higher level
+    # (the pen sets its own width and pressure, and thresholding would flatten its tones)
     wt = writer["weight"] + rng.gauss(0, 0.4 * mess)
-    blurred = np.asarray(Image.fromarray((out * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2)), np.float32) / 255
-    level = 0.5 - 0.12 * wt
-    thick = np.clip((blurred - level) / 0.22 + 0.5, 0, 1)
-    # a light touch fades thin strokes but must not erase them (i-dots, å rings, ø bars)
-    out = np.maximum(thick, out * 0.75)
+    if not pen_drawn:
+        blurred = np.asarray(Image.fromarray((out * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2)), np.float32) / 255
+        level = 0.5 - 0.12 * wt
+        thick = np.clip((blurred - level) / 0.22 + 0.5, 0, 1)
+        # a light touch fades thin strokes but must not erase them (i-dots, å rings, ø bars)
+        out = np.maximum(thick, out * 0.75)
 
     # went over the letter twice
     if rng.random() < writer["retrace_p"] * (0.5 + mess):
@@ -201,7 +220,7 @@ def draw_unit(layer, text, x, baseline, font, ink, writer, mess, rng, grain):
         colour = colour.crop((max(0, -px), max(0, -py), min(w, W - px), min(h, H - py)))
         px, py = max(px, 0), max(py, 0)
     layer.alpha_composite(colour, (px, py))
-    return mirrored
+    return mirrored, fell_back
 
 
 def scribble(d, x0, x1, y, rng, ink, h):
@@ -311,6 +330,7 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
     d = ImageDraw.Draw(layer)
     wobble = 1.5 if paper["kind"] != "plain" else 3.0      # no lines to follow on plain paper
     mirrored = []
+    pen_fallbacks = 0
     for r, row in enumerate(rows):
         items = row["items"]
         if not items:
@@ -343,10 +363,14 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
                      + rng.gauss(0, 1 + 2.5 * mess) + (base_size - size) * 0.3)
                 pressure = rng.uniform(0.55, 0.85) if pencil else rng.uniform(0.75, 1.0)
                 ink = tuple(min(255, max(0, int(c + rng.uniform(-10, 10)))) for c in pen["colour"]) + (int(255 * pressure),)
-                if draw_unit(layer, text, x, y, get_font(font_for(text), size), ink, writer, mess, rng, grain):
+                was_mirrored, fell_back = draw_unit(layer, text, x, y, get_font(font_for(text), size), ink,
+                                                    writer, mess, rng, grain)
+                if was_mirrored:
                     mirrored.append({"char": text, "word": item["text"], "line": r})
+                pen_fallbacks += fell_back
                 x += adv
             x += g
     layer = layer.filter(ImageFilter.GaussianBlur(0.6 if pencil else 0.7))
     return layer, {"font_size": base_size, "lines_used": len(rows), "mirrored_chars": mirrored,
+                   "pen_fallback_units": pen_fallbacks,
                    "fallback_fonts": {t: os.path.basename(p) for t, p in fallbacks.items() if p != font_path}}

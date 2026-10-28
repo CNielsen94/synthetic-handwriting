@@ -30,12 +30,15 @@ def sample_pen_writer(rng, child_like):
     }
 
 
-def _tone(n, writer):
-    """Ink darkness along a stroke: a firmer start, a lighter tail."""
-    u = np.linspace(0, 1, n)
+def _tone(u, writer, wave):
+    """Ink darkness at positions u (0..1) along the letter's whole pen path: a
+    firmer start, a lighter tail, and a slow pressure wave. One curve for the
+    whole letter, so darkness changes gradually where one stroke continues another."""
     ease = np.clip((u - 0.45) / 0.55, 0, 1)
     ease = ease * ease * (3 - 2 * ease)                       # smoothstep over the last half
     tone = 0.85 + 0.15 * writer.get("attack", 0) * (1 - u) ** 3 - 0.55 * writer.get("release", 0) * ease
+    amp, freq, phase = wave
+    tone = tone * (1 + amp * np.sin(2 * math.pi * freq * u + phase))
     return np.clip(tone, 0.15, 1.0)
 
 
@@ -69,8 +72,13 @@ def draw(strokes, shape, size, writer, rng):
     h, w = shape
     canvas = Image.new("L", (w * OVERSAMPLE, h * OVERSAMPLE), 0)
     nr = np.random.default_rng(rng.randint(0, 2**31))
-    for stroke in strokes:
-        pts, length = _resample(np.asarray(stroke, np.float64))
+    # where each stroke starts along the whole pen path, for one continuous pressure curve
+    lengths = [float(np.linalg.norm(np.diff(np.asarray(s, np.float64), axis=0), axis=1).sum()) for s in strokes]
+    total = max(1.0, sum(lengths))
+    offsets = np.concatenate([[0], np.cumsum(lengths)])
+    wave = (nr.uniform(0, 0.12), nr.uniform(0.5, 2.0), nr.uniform(0, 2 * math.pi))
+    for k, stroke in enumerate(strokes):
+        pts, _ = _resample(np.asarray(stroke, np.float64))
         pts = _smooth(pts, 1 + int(writer["rounding"] * size * 0.04))
         n = len(pts)
         # each stroke is a separate pen movement: it lands a little off and a little
@@ -92,15 +100,15 @@ def draw(strokes, shape, size, writer, rng):
             norm = np.linalg.norm(tangent)
             if norm > 0:
                 extra = writer["overshoot"] * size * 0.05 * nr.uniform(0.3, 1.0)
-                k = int(extra)
-                if k:
-                    pts = np.vstack([pts, pts[-1] + np.outer(np.arange(1, k + 1), tangent / norm)])
+                steps = int(extra)
+                if steps:
+                    pts = np.vstack([pts, pts[-1] + np.outer(np.arange(1, steps + 1), tangent / norm)])
             # tremor: small, fast jitter
             jitter = nr.normal(0, writer["tremor"] * size * 0.006, pts.shape)
             pts = pts + _smooth(jitter, 3)
         speed = _speed(len(pts))
         width = writer["nib"] * size / 100 * writer["pressure"] * (1 - writer["speed_width"] * speed * 0.6)
-        tone = _tone(len(pts), writer)
+        tone = _tone(np.clip((offsets[k] + np.arange(len(pts))) / total, 0, 1), writer, wave)
         # each stroke on its own layer, merged by taking the darker ink where strokes cross
         layer = Image.new("L", canvas.size, 0)
         ld = ImageDraw.Draw(layer)
