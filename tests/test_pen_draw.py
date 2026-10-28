@@ -49,6 +49,21 @@ def test_wider_nib_means_more_ink():
     assert thick.sum() > 1.8 * thin.sum()
 
 
+def test_pressure_release_lightens_the_end_of_a_stroke():
+    pen, _ = mods()
+    stroke = [np.array([[20, 50], [180, 50]], np.float32)]          # one long horizontal stroke
+    base = {**pen.sample_pen_writer(random.Random(3), 0.0), "wobble": 0, "tremor": 0, "overshoot": 0,
+            "rounding": 0, "speed_width": 0, "nib": 8, "attack": 0.0}
+    def ends(writer):
+        m = pen.draw(stroke, (100, 200), 100, writer, random.Random(0))
+        cols = m.max(axis=0)
+        return cols[25:45].mean(), cols[155:175].mean()
+    start, end = ends({**base, "release": 1.0})
+    assert end < start - 0.2
+    start0, end0 = ends({**base, "release": 0.0})
+    assert abs(end0 - start0) < 0.05
+
+
 def test_empty_strokes_draw_nothing():
     pen, _ = mods()
     assert pen.draw([], (50, 50), 100, pen.sample_pen_writer(random.Random(0), 0.5), random.Random(0)).sum() == 0
@@ -60,6 +75,7 @@ def test_writer_ranges_and_child_like_shift():
     kids = [pen.sample_pen_writer(random.Random(i), 1.0) for i in range(200)]
     for w in adults + kids:
         assert 3 <= w["nib"] <= 12 and 0.6 <= w["pressure"] <= 1.2
-        assert all(0 <= w[k] <= 1 for k in ("wobble", "tremor", "overshoot", "speed_width", "rounding"))
+        assert all(0 <= w[k] <= 1 for k in ("wobble", "tremor", "overshoot", "speed_width", "rounding",
+                                            "attack", "release"))
     for k in ("wobble", "tremor", "rounding"):
         assert np.mean([w[k] for w in kids]) > np.mean([w[k] for w in adults]) + 0.15
