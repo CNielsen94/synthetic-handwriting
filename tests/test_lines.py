@@ -5,15 +5,15 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from santa_letters import batch
+from synthetic_handwriting import batch
 
 FONTS = os.path.join(os.path.dirname(__file__), "..", "fonts")
 needs_fonts = pytest.mark.skipif(not os.path.exists(os.path.join(FONTS, "coverage.json")),
-                                 reason="run: python -m santa_letters.fonts fetch")
+                                 reason="run: python -m synthetic_handwriting.fonts fetch")
 
 
 def test_crops_have_fixed_height_and_sensible_width():
-    from santa_letters import lines
+    from synthetic_handwriting import lines
     im = Image.new("RGB", (1500, 2000), "white")
     c = lines.crop_photo(im, [[100, 100], [900, 120], [900, 180], [100, 160]], 64)
     assert c.mode == "L" and c.height == 64 and 600 < c.width < 1000

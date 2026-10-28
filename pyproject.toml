@@ -1,7 +1,7 @@
 [project]
-name = "santa-letters"
+name = "synthetic-handwriting"
 version = "0.1.0"
-description = "Render letter text as phone photos of handwritten letters, with ground truth"
+description = "Synthetic handwriting: text to phone photos of handwritten pages, with ground truth"
 requires-python = ">=3.10"
 dependencies = [
     "pillow>=10",

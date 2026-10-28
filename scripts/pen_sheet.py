@@ -13,8 +13,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from santa_letters.pen import pen, skeleton  # noqa: E402
-from santa_letters.shaping import get_font  # noqa: E402
+from synthetic_handwriting.pen import pen, skeleton  # noqa: E402
+from synthetic_handwriting.shaping import get_font  # noqa: E402
 
 FONTS = os.path.join(os.path.dirname(__file__), "..", "fonts")
 # (label, text, font, draw a word at a time, right to left)

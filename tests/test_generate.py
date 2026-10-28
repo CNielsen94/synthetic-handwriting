@@ -3,8 +3,8 @@ import random
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from santa_letters import generate, profiles
-from santa_letters.markup import parse
+from synthetic_handwriting import generate, profiles
+from synthetic_handwriting.markup import parse
 
 PROFILE = profiles.profile_for("t", 0, {"en": 1.0})
 GOOD = {"text": f"DEAR SANTA\nI WANT A {{DINOSOR|DINOSAUR}}\n~~LEO~~ {PROFILE['name']}",

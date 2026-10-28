@@ -1,7 +1,7 @@
 """How varied is a set of profiles or letters?
 
-    python -m santa_letters.diversity profiles.jsonl
-    python -m santa_letters.diversity letters.jsonl --text      # also look at the letter texts
+    python -m synthetic_handwriting.diversity profiles.jsonl
+    python -m synthetic_handwriting.diversity letters.jsonl --text      # also look at the letter texts
 
 Per field: distinct values, the most common ones, and the effective number of
 values (exp of the entropy: how many equally common values the spread is worth).

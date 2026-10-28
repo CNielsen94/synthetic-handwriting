@@ -1,4 +1,4 @@
-from santa_letters.markup import parse
+from synthetic_handwriting.markup import parse
 
 
 def word_texts(line):

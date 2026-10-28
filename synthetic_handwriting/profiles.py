@@ -1,7 +1,7 @@
 """Child profiles: the concrete facts a letter is written from.
 
-    python -m santa_letters.profiles --n 1000 --out profiles.jsonl [--languages en:0.8,da:0.2] [--seed 0]
-    python -m santa_letters.diversity profiles.jsonl
+    python -m synthetic_handwriting.profiles --n 1000 --out profiles.jsonl [--languages en:0.8,da:0.2] [--seed 0]
+    python -m synthetic_handwriting.diversity profiles.jsonl
 
 Everything the LLM would otherwise pick by itself (and collapse on) is drawn
 here: name, siblings and their names, a pet and its name, and the actual wish

@@ -1,7 +1,7 @@
 from collections import Counter
 
-from santa_letters import profiles
-from santa_letters.diversity import field_stats, flatten
+from synthetic_handwriting import profiles
+from synthetic_handwriting.diversity import field_stats, flatten
 
 LANGS = {"en": 1.0, "da": 1.0, "ar": 1.0, "zh": 1.0}
 SAMPLE = [profiles.profile_for("t", i, LANGS) for i in range(600)]
@@ -58,7 +58,7 @@ def test_length_target_leaves_room_for_the_wishes():
 
 
 def test_names_are_in_the_letters_script_and_varied():
-    from santa_letters.fonts import char_script
+    from synthetic_handwriting.fonts import char_script
     for p in SAMPLE:
         if p["language"] == "ar":
             assert all(char_script(c) == "arabic" for c in p["name"] if c.isalpha())

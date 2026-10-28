@@ -1,7 +1,7 @@
 import json
 import os
 
-from santa_letters import evaluate
+from synthetic_handwriting import evaluate
 
 
 def label(lang="en", text="Dear Santa\nI want a bik\nLeo", name="Leo", wishes=("a bik",)):

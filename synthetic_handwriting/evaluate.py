@@ -1,11 +1,11 @@
 """How hard is the dataset? Run a reader (a vision LLM or Tesseract) over a
 stratified sample of rendered letters and score it against the ground truth.
 
-    python -m santa_letters.evaluate sample --render out/run1/render --n 150 --out eval/sample.jsonl
-    python -m santa_letters.evaluate run --sample eval/sample.jsonl --out eval/vlm.jsonl \
+    python -m synthetic_handwriting.evaluate sample --render out/run1/render --n 150 --out eval/sample.jsonl
+    python -m synthetic_handwriting.evaluate run --sample eval/sample.jsonl --out eval/vlm.jsonl \
         --reader vlm --model nvidia/nemotron-3.5-super-vl:free --base-url https://openrouter.ai/api/v1 --rpm 15 --workers 10
-    python -m santa_letters.evaluate run --sample eval/sample.jsonl --out eval/tess.jsonl --reader tesseract
-    python -m santa_letters.evaluate report --predictions eval/vlm.jsonl --sample eval/sample.jsonl > eval/report_vlm.md
+    python -m synthetic_handwriting.evaluate run --sample eval/sample.jsonl --out eval/tess.jsonl --reader tesseract
+    python -m synthetic_handwriting.evaluate report --predictions eval/vlm.jsonl --sample eval/sample.jsonl > eval/report_vlm.md
 
 Scores per letter:
     cer / wer      character / word error rate of the transcription against the

@@ -3,11 +3,11 @@ import random
 
 import pytest
 
-from santa_letters import markup, render
+from synthetic_handwriting import markup, render
 
 FONTS = os.path.join(os.path.dirname(__file__), "..", "fonts")
 pytestmark = pytest.mark.skipif(not os.path.exists(os.path.join(FONTS, "coverage.json")),
-                                reason="run: python -m santa_letters.fonts fetch")
+                                reason="run: python -m synthetic_handwriting.fonts fetch")
 
 
 def draw(text, seed, hand, font=None):

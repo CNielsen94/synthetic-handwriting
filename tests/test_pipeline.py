@@ -4,13 +4,13 @@ import random
 
 import pytest
 
-from santa_letters import batch
-from santa_letters.fonts import choose_font, dominant_script
-from santa_letters.writing import units_of, visual_order
+from synthetic_handwriting import batch
+from synthetic_handwriting.fonts import choose_font, dominant_script
+from synthetic_handwriting.writing import units_of, visual_order
 
 FONTS = os.path.join(os.path.dirname(__file__), "..", "fonts")
 needs_fonts = pytest.mark.skipif(not os.path.exists(os.path.join(FONTS, "coverage.json")),
-                                 reason="run: python -m santa_letters.fonts fetch")
+                                 reason="run: python -m synthetic_handwriting.fonts fetch")
 
 
 @pytest.mark.parametrize("text,script", [

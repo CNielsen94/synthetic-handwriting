@@ -1,13 +1,13 @@
 """Generate letter records with an LLM behind any OpenAI-compatible endpoint
 (Ollama, vLLM, LM Studio, llama.cpp server, or a hosted API).
 
-    python -m santa_letters.generate --n 100 --out letters.jsonl --model qwen3:4b-instruct
-    python -m santa_letters.profiles --n 100 --out profiles.jsonl      # or compile profiles first
-    python -m santa_letters.generate --profiles profiles.jsonl --out letters.jsonl --model ...
-    python -m santa_letters.batch letters.jsonl out/run1
+    python -m synthetic_handwriting.generate --n 100 --out letters.jsonl --model qwen3:4b-instruct
+    python -m synthetic_handwriting.profiles --n 100 --out profiles.jsonl      # or compile profiles first
+    python -m synthetic_handwriting.generate --profiles profiles.jsonl --out letters.jsonl --model ...
+    python -m synthetic_handwriting.batch letters.jsonl out/run1
 
 Standard library only. Each letter is written from a child profile
-(santa_letters.profiles) that fixes the name, family, pet and the exact wish
+(synthetic_handwriting.profiles) that fixes the name, family, pet and the exact wish
 list, so the LLM only supplies the voice and cannot collapse onto the same
 names and gifts. The profile is the ground truth for those fields. Replies are
 validated and retried; records that keep failing are skipped and counted.
@@ -218,7 +218,7 @@ class Client:
             body["response_format"] = {"type": "json_object"}
         req = urllib.request.Request(self.url, data=json.dumps(body).encode(), headers={
             "Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}",
-            "X-Title": "santa-letters"})
+            "X-Title": "synthetic-handwriting"})
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             content = json.loads(r.read())["choices"][0]["message"].get("content")
         if not content:          # reasoning models sometimes spend the whole budget thinking
@@ -284,7 +284,7 @@ def load_profiles(path):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--n", type=int, help="letters to generate (default: all profiles in --profiles)")
-    ap.add_argument("--profiles", help="profiles JSONL from santa_letters.profiles; otherwise drawn on the fly")
+    ap.add_argument("--profiles", help="profiles JSONL from synthetic_handwriting.profiles; otherwise drawn on the fly")
     ap.add_argument("--out", required=True, help="JSONL file to append to")
     ap.add_argument("--model", required=True)
     ap.add_argument("--base-url", default="http://localhost:11434/v1", help="default: local Ollama")

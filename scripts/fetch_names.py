@@ -1,4 +1,4 @@
-"""Build santa_letters/data/names.csv from Wikidata (CC0).
+"""Build synthetic_handwriting/data/names.csv from Wikidata (CC0).
 
     uv run python scripts/fetch_names.py
 
@@ -18,10 +18,10 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from santa_letters.fonts import char_script  # noqa: E402
+from synthetic_handwriting.fonts import char_script  # noqa: E402
 
 ENDPOINT = "https://qlever.dev/api/wikidata"
-OUT = os.path.join(os.path.dirname(__file__), "..", "santa_letters", "data", "names.csv")
+OUT = os.path.join(os.path.dirname(__file__), "..", "synthetic_handwriting", "data", "names.csv")
 BORN_FROM = [1985, 1970, 1950]          # younger generation first; widen if a language is thin
 MIN_NAMES = 150
 
@@ -64,7 +64,7 @@ GROUP BY ?label ?type"""
 
 def run(query):
     url = ENDPOINT + "?" + urllib.parse.urlencode({"query": query})
-    req = urllib.request.Request(url, headers={"Accept": "text/csv", "User-Agent": "santa-letters/0.1"})
+    req = urllib.request.Request(url, headers={"Accept": "text/csv", "User-Agent": "synthetic-handwriting/0.1"})
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=300) as r:

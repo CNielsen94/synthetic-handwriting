@@ -1,10 +1,10 @@
 """Render a JSONL file of letters into images plus ground-truth labels.
 
-    python -m santa_letters.batch letters.jsonl out/ [--variants 3] [--workers 8] [--seed 0]
+    python -m synthetic_handwriting.batch letters.jsonl out/ [--variants 3] [--workers 8] [--seed 0]
 
 Input, one JSON object per line:
     {"id": "dk-0001",            optional; defaults to the line number
-     "text": "Dear Santa, ...",   required; markup as in santa_letters.markup
+     "text": "Dear Santa, ...",   required; markup as in synthetic_handwriting.markup
      "language": "en",            optional, copied to the label
      ...anything else...}         copied to the label under "labels"
 

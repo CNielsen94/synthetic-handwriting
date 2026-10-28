@@ -5,16 +5,16 @@ import numpy as np
 import pytest
 import skimage.morphology
 
-from santa_letters import shaping
+from synthetic_handwriting import shaping
 
 FONTS = os.path.join(os.path.dirname(__file__), "..", "fonts")
 FONT = os.path.join(FONTS, "Kalam-Regular.ttf")
 pytestmark = pytest.mark.skipif(not os.path.exists(os.path.join(FONTS, "coverage.json")),
-                                reason="run: python -m santa_letters.fonts fetch")
+                                reason="run: python -m synthetic_handwriting.fonts fetch")
 
 
 def skeleton():
-    from santa_letters.pen import skeleton
+    from synthetic_handwriting.pen import skeleton
     return skeleton
 
 

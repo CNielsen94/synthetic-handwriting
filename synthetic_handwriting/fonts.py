@@ -1,6 +1,6 @@
 """Handwriting fonts: download, script coverage, and choosing one for a text.
 
-    python -m santa_letters.fonts fetch [--dir fonts]
+    python -m synthetic_handwriting.fonts fetch [--dir fonts]
 """
 import argparse
 import json
@@ -191,7 +191,7 @@ def fetch(font_dir):
 def load_registry(font_dir):
     path = os.path.join(font_dir, COVERAGE_FILE)
     if not os.path.exists(path):
-        raise FileNotFoundError(f"no {COVERAGE_FILE} in {font_dir}; run: python -m santa_letters.fonts fetch")
+        raise FileNotFoundError(f"no {COVERAGE_FILE} in {font_dir}; run: python -m synthetic_handwriting.fonts fetch")
     with open(path) as fh:
         return json.load(fh)
 

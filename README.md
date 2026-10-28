@@ -1,22 +1,49 @@
-# santa-letters
+# synthetic-handwriting
 
-Synthetic letters to Santa that look like phone photos of real children's
-handwriting, each with machine-readable ground truth. Made as a teaching
-dataset: students get the images and have to get the content back out.
+Turns text into phone photos of handwritten pages, in 16+ languages, each
+with exact ground truth: the transcription, crossed-out words, misspellings,
+any structured fields you supply, line boxes, and every render setting.
+Handwriting comes from a simulated pen redrawing font skeletons, so the
+number of distinct hands is effectively unlimited.
 
-An LLM writes the letter text; this repo turns it into images and labels.
+The worked example throughout is children's letters to Santa: an LLM writes
+the letters from sampled child profiles (name, family, pet, wish list), and
+the result is a dataset where the content has to be read back out of the
+images.
 
 ```
-LLM ──> letters.jsonl ──> santa_letters.batch ──> images/*.jpg + labels/*.json
-        (text + markup)                           (photo)        (ground truth)
+LLM ──> letters.jsonl ──> synthetic_handwriting.batch ──> images/*.jpg + labels/*.json
+        (text + markup)                                   (photo)        (ground truth)
+                                        └── --lines ──> line crops + lines.jsonl
 ```
+
+## Examples
+
+Letters in Danish, Japanese, Korean, Spanish, English and French, each a
+different hand, paper, pen and phone photo:
+
+![Eight rendered letters](docs/images/examples.jpg)
+
+A close-up: the pen's pressure fades along each letter, words are crossed
+out, and the sheet carries folds, a coffee ring and uneven light.
+
+![Close-up of one letter](docs/images/closeup.jpg)
+
+The simulated pen: the same text in six writers, from adult (top) to very
+young (bottom), in Latin, Arabic, Chinese and Devanagari script.
+
+![The same text in six simulated hands](docs/images/pen_hands.png)
+
+Line crops cut from the photos (`--lines`), each with its exact label:
+
+![Line crops with their labels](docs/images/lines.png)
 
 ## Quickstart
 
 ```bash
 uv sync
-uv run python -m santa_letters.fonts fetch          # 48 OFL/Apache fonts, ~46 MB, into fonts/
-uv run python -m santa_letters.batch examples/letters.jsonl out/demo --variants 2
+uv run python -m synthetic_handwriting.fonts fetch          # 48 OFL/Apache fonts, ~46 MB, into fonts/
+uv run python -m synthetic_handwriting.batch examples/letters.jsonl out/demo --variants 2
 uv run pytest
 ```
 
@@ -24,20 +51,20 @@ uv run pytest
 
 ## Plugging in an LLM
 
-`santa_letters.generate` talks to any OpenAI-compatible chat endpoint and
+`synthetic_handwriting.generate` talks to any OpenAI-compatible chat endpoint and
 writes the JSONL the renderer reads. It uses only the standard library.
 
 ```bash
 # local Ollama (default --base-url http://localhost:11434/v1)
 ollama pull qwen3:4b-instruct
-uv run python -m santa_letters.generate --n 500 --out letters.jsonl --model qwen3:4b-instruct
+uv run python -m synthetic_handwriting.generate --n 500 --out letters.jsonl --model qwen3:4b-instruct
 
 # any other OpenAI-compatible server or hosted API
-uv run python -m santa_letters.generate --n 500 --out letters.jsonl \
+uv run python -m synthetic_handwriting.generate --n 500 --out letters.jsonl \
     --base-url https://api.example.com/v1 --api-key $KEY --model some-model \
     --languages en:0.7,da:0.1,de:0.1,zh:0.1
 
-uv run python -m santa_letters.batch letters.jsonl out/run1 --variants 2
+uv run python -m synthetic_handwriting.batch letters.jsonl out/run1 --variants 2
 ```
 
 Free models on OpenRouter work too (IDs ending in `:free`). They are capped
@@ -47,7 +74,7 @@ has bought at least $10 of credits
 
 ```bash
 export OPENROUTER_API_KEY=...        # in your shell, not in the repo
-uv run python -m santa_letters.generate --profiles profiles.jsonl --out letters.jsonl \
+uv run python -m synthetic_handwriting.generate --profiles profiles.jsonl --out letters.jsonl \
     --base-url https://openrouter.ai/api/v1 --model nvidia/nemotron-3.5-super-vl:free --rpm 15 --workers 20
 ```
 
@@ -67,7 +94,7 @@ changes often: `curl -s https://openrouter.ai/api/v1/models` lists them.
 What it does per letter:
 
 - takes a child profile (below) and asks for the letter as one JSON object
-  (see the system prompt in `santa_letters/generate.py`)
+  (see the system prompt in `synthetic_handwriting/generate.py`)
 - validates it (JSON shape, balanced markup, the child's name signed, one
   written wish per profile wish, at least 70% of the letter in the
   language's script) and retries up to `--retries` times
@@ -79,16 +106,16 @@ To use your own generator instead, write JSONL in the format below.
 
 ### Without an API key: Claude Code sub-agents
 
-`santa_letters.jobqueue` splits profiles into small jobs (one letter each by
+`synthetic_handwriting.jobqueue` splits profiles into small jobs (one letter each by
 default), so a small model never juggles many different letters at once. A
 Claude Code session acts as the orchestrator and runs a few Haiku sub-agents
 at a time, each writing only its job's reply file:
 
 ```bash
-uv run python -m santa_letters.jobqueue prepare --profiles profiles.jsonl --dir run1   # [--per-job 1]
-uv run python -m santa_letters.jobqueue pending --dir run1          # jobs still to do
-uv run python -m santa_letters.jobqueue agent-prompt --dir run1 --job job_0003   # text for one sub-agent
-uv run python -m santa_letters.jobqueue collect --dir run1 --out letters.jsonl
+uv run python -m synthetic_handwriting.jobqueue prepare --profiles profiles.jsonl --dir run1   # [--per-job 1]
+uv run python -m synthetic_handwriting.jobqueue pending --dir run1          # jobs still to do
+uv run python -m synthetic_handwriting.jobqueue agent-prompt --dir run1 --job job_0003   # text for one sub-agent
+uv run python -m synthetic_handwriting.jobqueue collect --dir run1 --out letters.jsonl
 ```
 
 Loop until `pending` is empty: dispatch one sub-agent per pending job with
@@ -105,10 +132,10 @@ concrete is drawn before the LLM sees anything, and the LLM only writes the
 letter around it:
 
 ```bash
-uv run python -m santa_letters.profiles --n 5000 --out profiles.jsonl --languages en:0.7,da:0.1,ar:0.1,zh:0.1
-uv run python -m santa_letters.diversity profiles.jsonl           # per-field spread, duplicates
-uv run python -m santa_letters.generate --profiles profiles.jsonl --out letters.jsonl --model ...
-uv run python -m santa_letters.diversity letters.jsonl --text      # also the LLM's own choices
+uv run python -m synthetic_handwriting.profiles --n 5000 --out profiles.jsonl --languages en:0.7,da:0.1,ar:0.1,zh:0.1
+uv run python -m synthetic_handwriting.diversity profiles.jsonl           # per-field spread, duplicates
+uv run python -m synthetic_handwriting.generate --profiles profiles.jsonl --out letters.jsonl --model ...
+uv run python -m synthetic_handwriting.diversity letters.jsonl --text      # also the LLM's own choices
 ```
 
 A profile holds: language, age 4 to 12, gender and name; 0 to 4 siblings (a
@@ -120,7 +147,7 @@ brand); personality, topic, layout, writing quirks and extras; misspelling
 and crossing-out counts; and a word target scaled by age (characters for
 Chinese and Japanese). Profile i depends only on (seed, i).
 
-Data in `santa_letters/data/`:
+Data in `synthetic_handwriting/data/`:
 
 - `names.csv`: given names per language from Wikidata (CC0), weighted by how
   many people born from 1985 on carry the name in that language's countries,
@@ -211,7 +238,7 @@ instance) fails the render, with the missing characters in the manifest.
 ## Layout
 
 ```
-santa_letters/
+synthetic_handwriting/
   profiles.py   child profiles: names, siblings, pet, wishes, style
   diversity.py  how varied a set of profiles or letters is
   data/         names.csv, names_curated.csv, gifts.csv

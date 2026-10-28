@@ -4,11 +4,11 @@ import random
 import numpy as np
 import pytest
 
-from santa_letters import markup, render, writing
+from synthetic_handwriting import markup, render, writing
 
 FONTS = os.path.join(os.path.dirname(__file__), "..", "fonts")
 pytestmark = pytest.mark.skipif(not os.path.exists(os.path.join(FONTS, "coverage.json")),
-                                reason="run: python -m santa_letters.fonts fetch")
+                                reason="run: python -m synthetic_handwriting.fonts fetch")
 
 
 def test_line_texts_match_the_transcription():
