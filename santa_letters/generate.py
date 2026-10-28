@@ -160,7 +160,12 @@ def validate(obj, profile=None):
         problems.append(f"name {profile['name']} not in the letter")
     if profile:
         want = LANGUAGE_SCRIPT.get(profile["language"], {"latin"})
-        letters = [s for s in (char_script(c) for c in parse(text).transcription) if s]
+        visible = parse(text).transcription
+        # brands the child was told to ask for ("Playmobil") stay in their own script
+        for w in profile["wishes"]:
+            if w.get("brand"):
+                visible = re.sub(re.escape(w["brand"]), "", visible, flags=re.IGNORECASE)
+        letters = [s for s in (char_script(c) for c in visible) if s]
         share = sum(s in want for s in letters) / max(1, len(letters))
         if share < MIN_SCRIPT_SHARE:
             problems.append(f"only {share:.0%} of the letter is in the {profile['language']} script")

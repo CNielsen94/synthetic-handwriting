@@ -169,6 +169,13 @@ def test_validate_rejects_letter_in_the_wrong_language():
     assert any("script" in p for p in generate.validate(mixed, zh))
 
 
+def test_script_check_ignores_requested_brand_names():
+    zh = {**profiles.profile_for("t", 0, {"zh": 1.0}),
+          "wishes": [{"label": "a pirate ship", "brand": "Playmobil"}, {"label": "a tractor", "brand": "Bruder"}]}
+    reply = {"text": f"圣诞老人：\n我要Playmobil和Bruder。\n{zh['name']}", "wishes_written": ["a", "b"]}
+    assert generate.validate(reply, zh) == []
+
+
 def test_markup_in_wishes_written_is_cleaned_not_rejected():
     reply = {**GOOD, "wishes_written": ["a {bik|bike} ~~red~~ blue"] + ["x"] * (len(PROFILE["wishes"]) - 1)}
     assert generate.validate(reply, PROFILE) == []
