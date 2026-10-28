@@ -265,6 +265,28 @@ def union(box, other):
     return [min(box[0], other[0]), min(box[1], other[1]), max(box[2], other[2]), max(box[3], other[3])]
 
 
+def page_slope(rng, kind):
+    """How much a writer's rows climb or sink across the page. One value for the
+    whole letter, so rows stay parallel; children follow ruled lines closely
+    and drift more on plain paper."""
+    return rng.uniform(-0.02, 0.02) if kind == "plain" else rng.uniform(-0.004, 0.004)
+
+
+def row_drift(rng, kind, gap, slope):
+    """Vertical offset of a row's baseline at x (px from the left margin): the
+    page's shared slope plus this row's own wave and tilt, which stay within
+    12% of the line gap so neighbouring rows cannot run into each other."""
+    loose = 1.6 if kind == "plain" else 1.0
+    amp, phase = rng.uniform(3, 9) * loose, rng.uniform(0, 2 * math.pi)
+    tilt = rng.uniform(-0.004, 0.004) * loose
+    limit = 0.12 * gap
+
+    def drift(x):
+        own = amp * math.sin(phase + x / 180) + tilt * x
+        return slope * x + max(-limit, min(limit, own))
+    return drift
+
+
 def row_text(items):
     """A row's visible text in logical (reading) order: crossed-out units left out,
     a space wherever the row had a word gap."""
@@ -357,7 +379,7 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
     # pass 2: draw the rows
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    wobble = 1.5 if paper["kind"] != "plain" else 3.0      # no lines to follow on plain paper
+    slope = page_slope(rng, paper["kind"])                  # shared by all rows: they stay parallel
     mirrored = []
     pen_fallbacks = 0
     row_boxes = []
@@ -371,10 +393,7 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
         gaps = [items[min(a, b)]["gap"] for a, b in zip(order, order[1:])] + [0.0]
         total = sum(it["width"] for it in items) + sum(gaps)
         x = margin_r - row["indent"] - total if row["rtl"] else margin_l + row["indent"]
-        line_start_x = x
-        drift_phase = rng.uniform(0, 6.28)
-        drift_amp = rng.uniform(3, 9) * wobble / 1.5
-        line_tilt = rng.uniform(-0.012, 0.012) * wobble
+        drift = row_drift(rng, paper["kind"], gap, slope)
         line_base = top + r * gap - rng.uniform(2, 8)        # writing sits a little above the ruled line
         for idx, g in zip(order, gaps):
             item = items[idx]
@@ -384,14 +403,12 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
                 if crossed and cross_start is None:
                     cross_start = x
                 if not crossed and cross_start is not None:
-                    box = union(box, scribble(d, cross_start, x, line_base - xh / 2, rng,
-                                              pen["colour"] + (235,), xh * 0.8))
+                    mid = line_base + word_dy + drift((cross_start + x) / 2 - margin_l) - xh / 2
+                    box = union(box, scribble(d, cross_start, x, mid, rng, pen["colour"] + (235,), xh * 0.8))
                     cross_start = None
                 if not text:
                     break
-                y = (line_base + word_dy
-                     + drift_amp * math.sin(drift_phase + (x - line_start_x) / 180)
-                     + line_tilt * (x - line_start_x)
+                y = (line_base + word_dy + drift(x - margin_l)
                      + rng.gauss(0, 1 + 2.5 * mess) + (base_size - size) * 0.3)
                 pressure = rng.uniform(0.55, 0.85) if pencil else rng.uniform(0.75, 1.0)
                 ink = tuple(min(255, max(0, int(c + rng.uniform(-10, 10)))) for c in pen["colour"]) + (int(255 * pressure),)
@@ -409,10 +426,11 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
             x += g
         if box[0] < box[2]:
             pad = 5                                           # the layer is blurred slightly afterwards
-            row_boxes.append({"text": row_text(items), "page_box": [
+            row_boxes.append({"text": row_text(items), "baseline": int(round(line_base)), "page_box": [
                 max(0, int(box[0]) - pad), max(0, int(box[1]) - pad),
                 min(W, int(math.ceil(box[2])) + pad), min(H, int(math.ceil(box[3])) + pad)]})
     layer = layer.filter(ImageFilter.GaussianBlur(0.6 if pencil else 0.7))
-    return layer, {"font_size": base_size, "lines_used": len(rows), "mirrored_chars": mirrored, "rows": row_boxes,
+    return layer, {"font_size": base_size, "x_height": round(xh, 1), "lines_used": len(rows),
+                   "mirrored_chars": mirrored, "rows": row_boxes,
                    "pen_fallback_units": pen_fallbacks,
                    "fallback_fonts": {t: os.path.basename(p) for t, p in fallbacks.items() if p != font_path}}

@@ -278,7 +278,7 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None):
     page, folds_h, folds = add_folds(page, rng)
     photo, camera = photograph(page, rng, folds_h)
     to_photo = np.array(camera.pop("page_to_photo"))
-    lines = [{"text": row["text"], "page_box": row["page_box"],
+    lines = [{"text": row["text"], "page_box": row["page_box"], "baseline": row["baseline"],
               "photo_quad": map_box(row["page_box"], to_photo, photo.size)}
              for row in writing.pop("rows")]
     meta = {

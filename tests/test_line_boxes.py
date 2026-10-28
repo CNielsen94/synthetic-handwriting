@@ -49,6 +49,33 @@ def test_boxes_hold_all_their_ink_and_stay_near_their_line():
         assert (alpha & ~inside).sum() == 0, f"seed {seed}: ink outside every line box"
 
 
+def test_rows_carry_their_baseline_and_x_height():
+    rng = random.Random(1)
+    paper = {"kind": "lined", "line_gap": 88, "top": 230, "tint": (250, 250, 250), "torn_edge": False}
+    letter = markup.parse("Dear Santa,\nplease a bike\nLeo")
+    layer, meta = writing.write_text(letter.lines, os.path.join(FONTS, "Kalam-Regular.ttf"), "latin",
+                                     paper, {"type": "pen", "colour": (20, 20, 25)}, writing.make_writer(rng), rng)
+    bases = [r["baseline"] for r in meta["rows"]]
+    assert all(80 <= b1 - b0 <= 96 for b0, b1 in zip(bases, bases[1:]))
+    assert 0 < meta["x_height"] < 88
+
+
+def test_rows_stay_parallel_and_cannot_cross():
+    # each row's own wave and tilt stay within a band around the page's shared
+    # slope, so neighbouring rows (one line gap apart) never run into each other
+    for kind in ("lined", "squared", "plain"):
+        for seed in range(300):
+            rng = random.Random(seed)
+            slope = writing.page_slope(rng, kind)
+            drift = writing.row_drift(rng, kind, gap=84, slope=slope)
+            for x in range(0, 1300, 25):
+                assert abs(drift(x) - slope * x) <= 0.12 * 84 + 1e-9, (kind, seed, x)
+    # plain paper may slope a lot, lined paper hardly
+    lined = [abs(writing.page_slope(random.Random(s), "lined")) for s in range(300)]
+    plain = [abs(writing.page_slope(random.Random(s), "plain")) for s in range(300)]
+    assert max(lined) <= 0.005 and max(plain) > 0.01
+
+
 def test_rtl_line_text_is_logical_order():
     letter = markup.parse("عزيزي بابا نويل\nأريد دراجة")
     _, meta = render.render_letter(letter, FONTS, random.Random(1))
