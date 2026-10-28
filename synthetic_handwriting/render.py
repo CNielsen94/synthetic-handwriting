@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from .fonts import RTL, choose_font, dominant_script, load_registry
 from .pen.skeleton import pen_ok
-from .wear import add_edges, add_stains, add_wrinkles
+from .wear import add_edges, add_stains, add_texture, add_wrinkles, bleed_ink
 from .writing import H, LEFT_MARGIN, W, LayoutOverflow, bilinear, choose_pen, make_writer, write_text
 
 SIZE_STEPS = [1.0, 0.85, 0.72, 0.6]   # narrower ruling and smaller writing until the letter fits
@@ -234,12 +234,14 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None):
             continue
     else:
         raise LayoutOverflow("letter does not fit on one page even at the smallest writing size")
+    ink, bleed = bleed_ink(ink, rng)
     page = paper_img.copy()
     page.alpha_composite(ink)
     page.putalpha(paper_img.getchannel("A"))
     page, stains = add_stains(page, rng)
     page, edges = add_edges(page, rng, [row["page_box"] for row in writing["rows"]])
     paper["torn_edge"] = edges["torn_edge"]          # kept here too: older labels and evaluate.py read it
+    page, texture = add_texture(page, rng)
     page, wrinkles = add_wrinkles(page, rng)
     page, folds_h, folds = add_folds(page, rng)
     photo, camera = photograph(page, rng, folds_h)
@@ -252,8 +254,8 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None):
         "hand": writer["hand"], "pen_writer": writer["pen"] if writer["hand"] == "pen" else None,
         "script": script, "size_factor": size_factor,
         "paper": paper, "pen": pen, "writer": writer, **writing,
-        "stains": stains, "edges": edges, "wrinkles": wrinkles, "folds": folds, "camera": camera, "lines": lines,
+        "stains": stains, "edges": edges, "texture": texture, "ink_bleed": bleed, "wrinkles": wrinkles, "folds": folds, "camera": camera, "lines": lines,
     }
     if keep_page:
-        return photo, meta, page          # page: after wear (stains, edges, wrinkles, folds), before the camera
+        return photo, meta, page          # page: after wear (stains, edges, texture, wrinkles, folds), before the camera
     return photo, meta

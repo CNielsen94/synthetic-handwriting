@@ -93,3 +93,8 @@ def test_wear_is_recorded_in_the_metadata():
         _, meta = render.render_letter(markup.parse("Dear Santa\nLeo"), FONTS, random.Random(s))
         levels.add(meta["wrinkles"]["level"])
     assert levels >= {"flat", "light"}
+
+
+def test_texture_and_bleed_are_recorded():
+    _, meta = render.render_letter(markup.parse("Dear Santa\nLeo"), FONTS, random.Random(3))
+    assert {"age", "spots"} <= set(meta["texture"]) and 0 <= meta["ink_bleed"] <= 1

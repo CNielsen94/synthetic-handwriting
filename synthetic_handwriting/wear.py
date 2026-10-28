@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
-from scipy.ndimage import map_coordinates
+from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter, map_coordinates
 
 from .writing import H, W
 
@@ -287,7 +287,11 @@ def _torn_edge(arr, rng):
     yy, xx = np.mgrid[0:H, 0:w].astype(np.float32)
     pitch, phase = rng.uniform(52, 70), rng.uniform(0, 70)
     tabs = (0.5 + 0.5 * np.cos(2 * math.pi * (yy - phase) / pitch)) ** 3
-    edge = 16 + 7 * smooth_noise((H, w), 30, rng) + rng.uniform(6, 16) * tabs
+    # each tab tore differently: some stayed whole, some came away with the wire
+    k = np.floor((yy - phase) / pitch + 0.5).astype(int)
+    heights = np.array([rng.uniform(0.5, 1.4) if rng.random() < 0.6 else rng.uniform(0, 0.25)
+                        for _ in range(int(H / pitch) + 3)], np.float32)
+    edge = 26 + 7 * smooth_noise((H, w), 30, rng) - rng.uniform(8, 16) * tabs * heights[k + 1]
     _cut(arr[:, :w], xx - edge, rng, 2.5)
 
 
@@ -403,3 +407,74 @@ def add_edges(page, rng, boxes, force=None):
     if "tear" in want:
         meta["tear"] = _tear(arr, rng, boxes, sides)
     return Image.fromarray(arr.clip(0, 255).astype(np.uint8), "RGBA"), meta
+
+
+# ---------------------------------------------------------------- texture
+
+YELLOWED = np.array([226, 200, 150], np.float32) / 255
+FOXING = (165, 115, 70)
+
+
+def _fibres(rng):
+    """Faint short fibres in the sheet, some darker, some lighter, at every angle."""
+    layer = Image.new("L", (W, H), 128)
+    draw = ImageDraw.Draw(layer)
+    for _ in range(rng.randint(1500, 3500)):
+        x, y, t, n = rng.uniform(0, W), rng.uniform(0, H), rng.uniform(0, math.pi), rng.uniform(6, 30)
+        draw.line([(x, y), (x + n * math.cos(t), y + n * math.sin(t))], fill=128 + rng.choice([-1, 1]) * rng.randint(4, 10))
+    return np.asarray(layer.filter(ImageFilter.GaussianBlur(0.5)), np.float32) / 128
+
+
+def add_texture(page, rng, age=None):
+    """Cloudiness, fibres and grain on any sheet; on an older one, yellowing that
+    creeps in from the edges (holes and tears included) and small foxing spots."""
+    if age is None:
+        age = 0.0 if rng.random() < 0.4 else round(rng.uniform(0.1, 1.0) ** 1.5, 3)
+    arr = np.asarray(page, np.float32).copy()
+    r = np.random.default_rng(rng.randint(0, 2**31))
+    texture = 1 + 0.012 * smooth_noise((H, W), 10, rng) + r.normal(0, 0.006, (H, W))
+    texture *= _fibres(rng)
+    arr[..., :3] *= texture[..., None]
+    spots = 0
+    if age > 0:
+        sheet = np.pad(arr[..., 3] > 128, 1)                  # the image border is an edge too
+        dist = distance_transform_edt(sheet)[1:-1, 1:-1]
+        reach = rng.uniform(120, 300)
+        edge = np.exp(-dist / reach) * (0.6 + 0.4 * smooth_noise((H, W), 6, rng))
+        w = age * (0.2 + 0.8 * np.clip(edge, 0, 1)) * 0.5
+        arr[..., :3] *= 1 - w[..., None] * (1 - YELLOWED)
+        spots = int(age * rng.uniform(5, 40))
+        for _ in range(spots):
+            rad = rng.uniform(1.5, 6)
+            size = int(rad * 4) + 2
+            cx, cy = rng.uniform(size, W - size), rng.uniform(size, H - size)
+            yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) - size / 2
+            a = np.exp(-(np.hypot(xx, yy) / rad) ** 2) * (0.7 + 0.3 * smooth_noise((size, size), 2, rng))
+            a = np.clip(a, 0, 1)[..., None] * rng.uniform(0.15, 0.4)
+            y0, x0 = int(cy - size / 2), int(cx - size / 2)
+            region = arr[y0:y0 + size, x0:x0 + size, :3]
+            region[:] = region * (1 - a) + np.array(FOXING, np.float32) * a * (region / 255)
+    meta = {"age": age, "spots": spots}
+    return Image.fromarray(arr.clip(0, 255).astype(np.uint8), "RGBA"), meta
+
+
+def bleed_ink(ink, rng, amount=None):
+    """Cheap, soft paper wicks ink a pixel or two along its fibres. amount 0 leaves the ink alone."""
+    if amount is None:
+        amount = 0.0 if rng.random() < 0.5 else round(rng.uniform(0.2, 1.0), 3)
+    if amount == 0:
+        return ink, 0.0
+    arr = np.asarray(ink, np.float32).copy()
+    alpha = arr[..., 3] / 255
+    sigma = 0.6 + 0.8 * amount
+    spread = gaussian_filter(alpha, sigma)
+    # fibres carry it further in some places than in others
+    wick = 0.5 + 0.5 * np.clip(np.random.default_rng(rng.randint(0, 2**31)).normal(0.5, 0.4, alpha.shape), 0, 1)
+    near = binary_dilation(alpha > 0, iterations=2)
+    grown = np.where(near, np.maximum(alpha, np.clip(spread * 1.6 * amount * wick, 0, 1)), 0)
+    colour = np.stack([gaussian_filter(arr[..., c] * alpha, sigma) for c in range(3)], -1)
+    colour /= np.maximum(spread, 1e-4)[..., None]
+    fresh = (grown > alpha)[..., None]
+    arr[..., :3] = np.where(fresh, colour, arr[..., :3])
+    arr[..., 3] = grown * 255
+    return Image.fromarray(arr.clip(0, 255).astype(np.uint8), "RGBA"), amount

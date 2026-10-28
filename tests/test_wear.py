@@ -3,7 +3,7 @@ import random
 from collections import Counter
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from skimage.morphology import binary_erosion
 
 from synthetic_handwriting import wear
@@ -163,3 +163,46 @@ def test_edge_features_vary_across_pages():
         seen.update(found)
         plain += not found
     assert set(seen) == set(wear.EDGE_FEATURES) and plain >= 10
+
+
+def test_texture_is_deterministic():
+    a, ma = wear.add_texture(_blank(), random.Random(2))
+    b, mb = wear.add_texture(_blank(), random.Random(2))
+    assert a.tobytes() == b.tobytes() and ma == mb
+
+
+def test_old_paper_yellows_towards_its_edges():
+    out, meta = wear.add_texture(_blank(), random.Random(3), age=0.9)
+    arr = np.asarray(out, np.float32)
+    warmth = arr[..., 0] - arr[..., 2]                       # red minus blue
+    assert warmth[:, :40].mean() > warmth[900:1300, 700:1000].mean() + 4
+    assert meta["age"] == 0.9 and meta["spots"] > 0
+
+
+def test_new_paper_still_has_fibres_and_cloudiness():
+    out, meta = wear.add_texture(_blank(), random.Random(4), age=0.0)
+    lum = np.asarray(out.convert("L"), np.float32)
+    coarse = np.asarray(out.convert("L").resize((85, 110), Image.Resampling.BOX), np.float32)
+    assert coarse.std() > 0.6                                # cloudy at a large scale
+    assert np.abs(np.diff(lum, axis=1)).mean() > 0.3         # and grainy at a small one
+    assert meta["spots"] == 0
+
+
+def test_ink_bleeds_a_little_and_no_further():
+    ink = Image.new("RGBA", (wear.W, wear.H), (0, 0, 0, 0))
+    ImageDraw.Draw(ink).line([(300, 500), (1200, 520)], fill=(20, 20, 30, 255), width=4)
+    out, amount = wear.bleed_ink(ink, random.Random(1), amount=1.0)
+    before, after = np.asarray(ink)[..., 3] > 0, np.asarray(out)[..., 3] > 40
+    assert after.sum() > before.sum() * 1.15
+    from scipy.ndimage import binary_dilation
+    assert not (after & ~binary_dilation(before, iterations=3)).any()
+    same, _ = wear.bleed_ink(ink, random.Random(1), amount=0.0)
+    assert same.tobytes() == ink.tobytes()
+
+
+def test_paper_age_and_bleed_vary():
+    ages = [wear.add_texture(_blank(), random.Random(s))[1]["age"] for s in range(30)]
+    assert min(ages) < 0.2 and max(ages) > 0.5
+    ink = Image.new("RGBA", (wear.W, wear.H), (0, 0, 0, 0))
+    bleeds = [wear.bleed_ink(ink, random.Random(s))[1] for s in range(30)]
+    assert bleeds.count(0.0) >= 10 and max(bleeds) > 0.3
