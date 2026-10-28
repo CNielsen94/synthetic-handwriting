@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from .fonts import MID_CHAR, RTL, SIZE_PROBES, WORD_LEVEL, char_script, covers, fallback_font
+from .letterforms import LetterSources, add_crossbar, sample_letterforms
 from .pen.pen import draw as pen_draw
 from .pen.pen import sample_pen_writer
 from .pen.skeleton import strokes_for
@@ -59,6 +60,7 @@ def make_writer(rng):
         # most letters are drawn by the simulated pen; the rest by distorting font glyphs
         "hand": "pen" if rng.random() < PEN_HAND_SHARE else "glyph",
         "pen": sample_pen_writer(rng, rng.random()),
+        "letterforms": sample_letterforms(rng),
     }
 
 
@@ -141,7 +143,7 @@ def visual_order(dirs, rtl_para):
 
 # ---------------------------------------------------------------- drawing
 
-def draw_unit(layer, text, x, baseline, font, ink, writer, mess, rng, grain):
+def draw_unit(layer, text, x, baseline, font, ink, writer, mess, rng, grain, crossbar=False):
     """Draw one unit (a character, or a whole word for joining scripts) with its
     pen origin at (x, baseline), deformed so that no two copies match.
     With the pen hand the glyph's skeleton is redrawn by the simulated pen;
@@ -161,6 +163,8 @@ def draw_unit(layer, text, x, baseline, font, ink, writer, mess, rng, grain):
             arr, pen_drawn = pen_draw(strokes, arr.shape, font.size, writer["pen"], rng), True
         else:
             fell_back = True
+    if crossbar:                                     # this writer crosses their 7s (or z, or 0)
+        arr = add_crossbar(np.array(arr, np.float32), text, font.size)
     cx, cy = (cols[0] + cols[-1]) / 2, (rows[0] + rows[-1]) / 2
 
     # per-unit affine: rotation, stretch, shear (and sometimes a mirror)
@@ -292,7 +296,7 @@ def row_text(items):
     a space wherever the row had a word gap."""
     out = ""
     for it in items:
-        out += "".join(t for t, crossed, _, _ in it["units"] if not crossed)
+        out += "".join(t for t, crossed, *_ in it["units"] if not crossed)
         if it["gap"]:
             out += " "
     return " ".join(out.split())
@@ -325,6 +329,9 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
     avail = margin_r - margin_l
 
     fallbacks = {}
+    forms = writer.get("letterforms") or {"mix": 0, "slip": 0, "crossed": [], "big_lower_p": 0}
+    donors = [os.path.join(os.path.dirname(font_path), n) for n in writer.get("donors", [])]
+    sources = LetterSources(font_path, donors, forms, base_size, script)
 
     def font_for(text):
         """The letter's font, or for a character it lacks, the best font that has it."""
@@ -335,9 +342,16 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
         return fallbacks[text]
 
     def measure(text, mess):
+        """Size and advance of one unit, and how it will be drawn: (font, text drawn, size).
+        Deciding the letter's form here keeps measuring and drawing in step."""
         size = min(max(base_size + int(rng.gauss(0, base_size * 0.03)), sizes[0]), sizes[-1])
-        adv = get_font(font_for(text), size).advance(text) * advance * rng.uniform(1 - 0.08 * mess, 1 + 0.08 * mess)
-        return size, adv
+        if covers(font_path, text):
+            path, drawn, scale = sources.pick(text, rng)
+        else:
+            path, drawn, scale = font_for(text), text, 1.0
+        dsize = max(8, int(round(size * scale)))
+        adv = get_font(path, dsize).advance(drawn) * advance * rng.uniform(1 - 0.08 * mess, 1 + 0.08 * mess)
+        return size, adv, (path, drawn, dsize)
 
     # pass 1: measure every unit and break the letter into rows
     rows = []
@@ -399,7 +413,7 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
             item = items[idx]
             word_dy = rng.uniform(-4, 4)
             cross_start = None
-            for text, crossed, size, adv in item["units"] + [("", False, 0, 0.0)]:
+            for text, crossed, size, adv, form in item["units"] + [("", False, 0, 0.0, None)]:
                 if crossed and cross_start is None:
                     cross_start = x
                 if not crossed and cross_start is not None:
@@ -412,9 +426,9 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
                      + rng.gauss(0, 1 + 2.5 * mess) + (base_size - size) * 0.3)
                 pressure = rng.uniform(0.55, 0.85) if pencil else rng.uniform(0.75, 1.0)
                 ink = tuple(min(255, max(0, int(c + rng.uniform(-10, 10)))) for c in pen["colour"]) + (int(255 * pressure),)
-                unit_font = get_font(font_for(text), size)
-                was_mirrored, fell_back, ink_box = draw_unit(layer, text, x, y, unit_font, ink, writer, mess,
-                                                             rng, grain)
+                path, drawn, dsize = form
+                was_mirrored, fell_back, ink_box = draw_unit(layer, drawn, x, y, get_font(path, dsize), ink, writer,
+                                                             mess, rng, grain, crossbar=text in forms["crossed"])
                 if was_mirrored:
                     mirrored.append({"char": text, "word": item["text"], "line": r})
                 pen_fallbacks += fell_back
@@ -432,5 +446,5 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
     layer = layer.filter(ImageFilter.GaussianBlur(0.6 if pencil else 0.7))
     return layer, {"font_size": base_size, "x_height": round(xh, 1), "lines_used": len(rows),
                    "mirrored_chars": mirrored, "rows": row_boxes,
-                   "pen_fallback_units": pen_fallbacks,
+                   "pen_fallback_units": pen_fallbacks, "letterforms": sources.summary(),
                    "fallback_fonts": {t: os.path.basename(p) for t, p in fallbacks.items() if p != font_path}}

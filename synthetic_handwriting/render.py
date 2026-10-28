@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from .fonts import RTL, choose_font, dominant_script, load_registry
+from .letterforms import donor_fonts
 from . import scene
 from .pen.skeleton import pen_ok
 from .wear import add_edges, add_folds, add_stains, add_texture, add_wrinkles, bleed_ink
@@ -202,6 +203,9 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None, 
         writer["hand"] = hand
     if not pen_ok(font_path):
         writer["hand"] = "glyph"
+    # letters this writer borrows from other fonts of the same script
+    writer["donors"] = ([os.path.basename(d) for d in donor_fonts(font_path, script, rng, writer["hand"] == "pen")]
+                        if writer["letterforms"]["mix"] else [])
     for size_factor in SIZE_STEPS:
         try:
             paper_img, paper = make_paper(rng, size_factor, rtl=script in RTL)
