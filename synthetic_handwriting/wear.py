@@ -9,6 +9,7 @@ import math
 
 import numpy as np
 from PIL import Image, ImageFilter
+from scipy.ndimage import map_coordinates
 
 from .writing import H, W
 
@@ -177,3 +178,64 @@ def add_stains(page, rng):
         region[:] = region * (1 - a) + np.array(tint, np.float32) * a * (region / 255) ** 0.5
         stains.append({"kind": kind, "center": [round(cx), round(cy)], "size": [pw, ph]})
     return Image.fromarray(arr.clip(0, 255).astype(np.uint8), "RGBA"), stains
+
+
+# ---------------------------------------------------------------- wrinkles
+
+WRINKLE_LEVELS = {"flat": 45, "light": 35, "crumpled": 20}
+MAX_SHIFT = 2.0                  # px; line boxes carry a 5 px pad, so the writing stays inside them
+
+
+def _upsample(a):
+    return np.asarray(Image.fromarray(a.astype(np.float32), "F").resize((W, H), Image.Resampling.BILINEAR))
+
+
+def crease_count(rng, level):
+    return {"light": rng.randint(3, 7), "crumpled": rng.randint(10, 24)}[level]
+
+
+def wrinkle_field(rng, level, creases=None):
+    """(height, dx, dy) over the page. Height is in rough pixel units: creases are
+    sharp ridges and valleys along bent lines, bumps a slow swell under them.
+    dx, dy is how far each point appears to move once the sheet is no longer flat."""
+    h2, w2 = H // 2, W // 2                       # built at half size, then upsampled
+    yy, xx = np.mgrid[0:h2, 0:w2].astype(np.float32)
+    n = creases or crease_count(rng, level)
+    height = np.zeros((h2, w2), np.float32)
+    bend = smooth_noise((h2, w2), 3, rng)
+    for _ in range(n):
+        px, py, t = rng.uniform(0, w2), rng.uniform(0, h2), rng.uniform(0, math.pi)
+        nx, ny = -math.sin(t), math.cos(t)
+        across = (xx - px) * nx + (yy - py) * ny + rng.uniform(10, 40) * bend
+        along = (xx - px) * ny - (yy - py) * nx
+        length = rng.uniform(0.2, 0.8) * max(w2, h2)
+        reach = _smoothstep(length / 2 - np.abs(along), 0, length * 0.25)     # creases die out at the ends
+        width = rng.uniform(6, 25)
+        height += rng.choice([-1, 1]) * rng.uniform(1.5, 4) * reach * np.exp(-np.abs(across) / width)
+    swell = {"light": 4, "crumpled": 10}[level]
+    height += swell * smooth_noise((h2, w2), 2, rng)
+    height = _upsample(height)
+    # the camera sees raised paper shifted a little away from the lens axis
+    ang = rng.uniform(0, 2 * math.pi)
+    shift = np.clip(height * 0.25, -MAX_SHIFT, MAX_SHIFT)
+    dx, dy = shift * math.cos(ang), shift * math.sin(ang)
+    return height, dx, dy
+
+
+def add_wrinkles(page, rng, level=None):
+    """Light the sheet's creases and bumps and bend what is on it with them."""
+    level = level or rng.choices(list(WRINKLE_LEVELS), weights=list(WRINKLE_LEVELS.values()))[0]
+    if level == "flat":
+        return page, {"level": "flat", "creases": 0}
+    creases = crease_count(rng, level)
+    height, dx, dy = wrinkle_field(rng, level, creases)
+    gy, gx = np.gradient(height)
+    light = rng.uniform(0, 2 * math.pi)
+    shade = 1 + 0.6 * (gx * math.cos(light) + gy * math.sin(light))
+    shade = np.clip(shade, 0.78, 1.08)
+    arr = np.asarray(page, np.float32)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    coords = [yy - dy, xx - dx]
+    out = np.stack([map_coordinates(arr[..., c], coords, order=1, mode="nearest") for c in range(4)], -1)
+    out[..., :3] *= shade[..., None]
+    return Image.fromarray(out.clip(0, 255).astype(np.uint8), "RGBA"), {"level": level, "creases": creases}

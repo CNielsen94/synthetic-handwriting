@@ -58,3 +58,41 @@ def test_add_stains_is_deterministic_and_darkens_only():
     b, sb = wear.add_stains(page, random.Random(7))
     assert a.tobytes() == b.tobytes() and sa == sb
     assert (np.asarray(a)[..., :3] <= np.asarray(page)[..., :3]).all()
+
+
+def _blank():
+    return Image.new("RGBA", (wear.W, wear.H), (245, 240, 230, 255))
+
+
+def test_wrinkles_are_deterministic():
+    a, ma = wear.add_wrinkles(_blank(), random.Random(5), level="crumpled")
+    b, mb = wear.add_wrinkles(_blank(), random.Random(5), level="crumpled")
+    assert a.tobytes() == b.tobytes() and ma == mb and ma["level"] == "crumpled"
+
+
+def test_flat_paper_stays_flat_and_crumpled_paper_does_not():
+    flat, _ = wear.add_wrinkles(_blank(), random.Random(1), level="flat")
+    assert flat.tobytes() == _blank().tobytes()
+    crumpled, meta = wear.add_wrinkles(_blank(), random.Random(1), level="crumpled")
+    lum = np.asarray(crumpled.convert("L"), np.float32)
+    assert lum.std() > 3 and meta["creases"] >= 8
+
+
+def test_creases_are_sharp_lines_not_soft_blobs():
+    height = wear.wrinkle_field(random.Random(2), "crumpled")[0]
+    grad = np.hypot(*np.gradient(height))
+    # sharp ridges: the steepest slopes are far steeper than the typical slope
+    assert np.percentile(grad, 99.5) > 6 * np.median(grad)
+
+
+def test_writing_moves_at_most_two_pixels():
+    for s in range(5):
+        _, dx, dy = wear.wrinkle_field(random.Random(s), "crumpled")
+        shift = np.hypot(dx, dy)
+        assert shift.max() <= 2.0 + 1e-6
+        assert shift.max() > 0.5                 # but it does move
+
+
+def test_wrinkle_levels_vary_across_pages():
+    levels = Counter(wear.add_wrinkles(_blank(), random.Random(s))[1]["level"] for s in range(60))
+    assert set(levels) == {"flat", "light", "crumpled"}

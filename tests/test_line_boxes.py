@@ -85,3 +85,11 @@ def test_rtl_line_text_is_logical_order():
 def test_internal_matrices_are_not_left_in_the_metadata():
     _, meta = render.render_letter(markup.parse("Dear Santa\nLeo"), FONTS, random.Random(0))
     assert "rows" not in meta and "page_to_photo" not in meta["camera"]
+
+
+def test_wear_is_recorded_in_the_metadata():
+    levels = set()
+    for s in range(12):
+        _, meta = render.render_letter(markup.parse("Dear Santa\nLeo"), FONTS, random.Random(s))
+        levels.add(meta["wrinkles"]["level"])
+    assert levels >= {"flat", "light"}

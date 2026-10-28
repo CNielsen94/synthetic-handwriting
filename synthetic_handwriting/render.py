@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from .fonts import RTL, choose_font, dominant_script, load_registry
 from .pen.skeleton import pen_ok
-from .wear import add_stains
+from .wear import add_stains, add_wrinkles
 from .writing import H, LEFT_MARGIN, W, LayoutOverflow, bilinear, choose_pen, make_writer, write_text
 
 SIZE_STEPS = [1.0, 0.85, 0.72, 0.6]   # narrower ruling and smaller writing until the letter fits
@@ -245,6 +245,7 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None):
     page.alpha_composite(ink)
     page.putalpha(paper_img.getchannel("A"))
     page, stains = add_stains(page, rng)
+    page, wrinkles = add_wrinkles(page, rng)
     page, folds_h, folds = add_folds(page, rng)
     photo, camera = photograph(page, rng, folds_h)
     to_photo = np.array(camera.pop("page_to_photo"))
@@ -256,8 +257,8 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None):
         "hand": writer["hand"], "pen_writer": writer["pen"] if writer["hand"] == "pen" else None,
         "script": script, "size_factor": size_factor,
         "paper": paper, "pen": pen, "writer": writer, **writing,
-        "stains": stains, "folds": folds, "camera": camera, "lines": lines,
+        "stains": stains, "wrinkles": wrinkles, "folds": folds, "camera": camera, "lines": lines,
     }
     if keep_page:
-        return photo, meta, page          # page: after wear (stains, folds), before the camera
+        return photo, meta, page          # page: after wear (stains, wrinkles, folds), before the camera
     return photo, meta
