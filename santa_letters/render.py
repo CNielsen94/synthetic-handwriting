@@ -227,8 +227,21 @@ def photograph(page, rng, folds_h):
     photo.save(buf, "JPEG", quality=quality)
     meta = {"background": bg_kind, "rotation_deg": round(rot, 2), "keystone": round(keystone, 3),
             "phone_shadow": phone_shadow, "white_balance": wb, "jpeg_quality": quality,
-            "page_corners": [[round(a), round(b)] for a, b in corners]}
+            "page_corners": [[round(a), round(b)] for a, b in corners],
+            # page -> photo, for mapping line boxes; render_letter removes it from the metadata
+            "page_to_photo": np.linalg.inv(Hm).tolist()}
     return Image.open(buf), meta
+
+
+def map_box(box, matrix, size):
+    """Corners (tl, tr, br, bl) of a page box mapped into the photo, clipped to it.
+    The sheet's waves and fold bulges (a few px) are not modelled."""
+    x0, y0, x1, y1 = box
+    out = []
+    for x, y in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]:
+        u, v, s = matrix @ np.array([x, y, 1.0])
+        out.append([round(min(max(u / s, 0), size[0]), 1), round(min(max(v / s, 0), size[1]), 1)])
+    return out
 
 
 # ---------------------------------------------------------------- all together
@@ -264,11 +277,15 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None):
     page, stains = add_stains(page, rng)
     page, folds_h, folds = add_folds(page, rng)
     photo, camera = photograph(page, rng, folds_h)
+    to_photo = np.array(camera.pop("page_to_photo"))
+    lines = [{"text": row["text"], "page_box": row["page_box"],
+              "photo_quad": map_box(row["page_box"], to_photo, photo.size)}
+             for row in writing.pop("rows")]
     meta = {
         "font": font_path.split("/")[-1], "font_is_handwriting": handwriting,
         "hand": writer["hand"], "pen_writer": writer["pen"] if writer["hand"] == "pen" else None,
         "script": script, "size_factor": size_factor,
         "paper": paper, "pen": pen, "writer": writer, **writing,
-        "stains": stains, "folds": folds, "camera": camera,
+        "stains": stains, "folds": folds, "camera": camera, "lines": lines,
     }
     return photo, meta

@@ -247,6 +247,17 @@ def scribble(d, x0, x1, y, rng, ink, h):
 
 # ---------------------------------------------------------------- the letter
 
+def row_text(items):
+    """A row's visible text in logical (reading) order: crossed-out units left out,
+    a space wherever the row had a word gap."""
+    out = ""
+    for it in items:
+        out += "".join(t for t, crossed, _, _ in it["units"] if not crossed)
+        if it["gap"]:
+            out += " "
+    return " ".join(out.split())
+
+
 def font_sizes(path, script, text_height):
     """Fonts differ a lot in proportions (some have lowercase as tall as caps);
     scale each so the probe text's full height matches the target."""
@@ -331,10 +342,12 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
     wobble = 1.5 if paper["kind"] != "plain" else 3.0      # no lines to follow on plain paper
     mirrored = []
     pen_fallbacks = 0
+    row_boxes = []
     for r, row in enumerate(rows):
         items = row["items"]
         if not items:
             continue
+        box = [math.inf, math.inf, -math.inf, -math.inf]     # x0, y0, x1, y1 of the row's units
         mess = writer["mess"] * (1 + 0.04 * r)               # the hand tires down the page
         order = visual_order([direction(it["text"]) for it in items], row["rtl"])
         gaps = [items[min(a, b)]["gap"] for a, b in zip(order, order[1:])] + [0.0]
@@ -363,14 +376,21 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
                      + rng.gauss(0, 1 + 2.5 * mess) + (base_size - size) * 0.3)
                 pressure = rng.uniform(0.55, 0.85) if pencil else rng.uniform(0.75, 1.0)
                 ink = tuple(min(255, max(0, int(c + rng.uniform(-10, 10)))) for c in pen["colour"]) + (int(255 * pressure),)
-                was_mirrored, fell_back = draw_unit(layer, text, x, y, get_font(font_for(text), size), ink,
-                                                    writer, mess, rng, grain)
+                unit_font = get_font(font_for(text), size)
+                was_mirrored, fell_back = draw_unit(layer, text, x, y, unit_font, ink, writer, mess, rng, grain)
                 if was_mirrored:
                     mirrored.append({"char": text, "word": item["text"], "line": r})
                 pen_fallbacks += fell_back
+                # crossed-out units are left out of the text but their ink is in the box
+                box = [min(box[0], x), min(box[1], y - unit_font.ascent),
+                       max(box[2], x + adv), max(box[3], y + unit_font.descent)]
                 x += adv
             x += g
+        if box[0] < box[2]:
+            row_boxes.append({"text": row_text(items), "page_box": [
+                max(0, int(box[0]) - 6), max(0, int(box[1]) - 6),
+                min(W, int(math.ceil(box[2])) + 6), min(H, int(math.ceil(box[3])) + 6)]})
     layer = layer.filter(ImageFilter.GaussianBlur(0.6 if pencil else 0.7))
-    return layer, {"font_size": base_size, "lines_used": len(rows), "mirrored_chars": mirrored,
+    return layer, {"font_size": base_size, "lines_used": len(rows), "mirrored_chars": mirrored, "rows": row_boxes,
                    "pen_fallback_units": pen_fallbacks,
                    "fallback_fonts": {t: os.path.basename(p) for t, p in fallbacks.items() if p != font_path}}
