@@ -9,7 +9,7 @@ it, each casting its shadow the same way the sheet does.
 import math
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from scipy.ndimage import gaussian_filter
 
 from .wear import _blob, _smoothstep, smooth_noise
@@ -204,30 +204,87 @@ def _stick(rng, unit, length_cm, width_cm):
     return yy - h / 2, xx, d, h, n_len
 
 
+PENCIL_MARKS = ["HB", "2B", "B", "H", "No. 2", "HB  2", "4B"]
+
+
+def _hex_profile(y, r):
+    """For a hexagonal pencil lying on a face, seen from above: which face each
+    visible offset y belongs to (-1 left slant, 0 top, 1 right slant) and how far
+    that surface point is from the pencil's axis, as a share of r (corner radius)."""
+    ay = np.abs(y)
+    apothem = r * math.sqrt(3) / 2
+    face = np.where(ay < r / 2, 0, np.sign(y))
+    z = np.where(ay < r / 2, apothem, apothem * (r - ay) / (r / 2))
+    return face, np.hypot(ay, z) / r
+
+
 def _pencil(rng, unit):
     y, x, d, h, n = _stick(rng, unit, rng.uniform(7, 18), 0.72)
-    paint = np.array(rng.choice([(230, 180, 40), (200, 50, 45), (40, 110, 70), (40, 70, 150), (30, 30, 35)]),
-                     np.float32)
-    tip = 2.0 * unit
-    end = 0 if rng.random() < 0.4 else 1.6 * unit
-    half = np.where(x < tip, d / 2 * np.clip(x / tip, 0, 1), d / 2)
-    alpha = _smoothstep(half - np.abs(y), -0.7, 0.7) * (x < n - 1)
-    # three faces of the hexagon face the camera, each lit differently
-    face = np.where(y < -d / 6, 1.12, np.where(y > d / 6, 0.78, 1.0))
-    face *= 1 - 0.25 * np.exp(-((np.abs(y) - d / 6) / 0.8) ** 2)
-    rgb = paint * face[..., None]
-    # sharpened end: bare wood with a scalloped edge to the paint, then the graphite
-    scallop = tip * (1 + 0.12 * np.cos(np.pi * y / (d / 3)))
-    wood = np.array((225, 185, 135), np.float32) * (0.8 + 0.3 * np.cos(np.pi * y / d))[..., None]
-    rgb = np.where((x < scallop)[..., None], wood, rgb)
-    rgb = np.where((x < tip * 0.28)[..., None], np.array((70, 70, 75), np.float32), rgb)
+    r = d / 2
+    paint = np.array(rng.choice([(222, 172, 38), (190, 45, 40), (40, 105, 68), (38, 66, 140), (32, 32, 36),
+                                 (120, 70, 140)]), np.float32)
+    face, radius = _hex_profile(y, r)
+    # light from one side and above; each face is lit by its angle to the light
+    ly = rng.uniform(-0.7, 0.7)
+    lz = math.sqrt(1 - ly * ly)
+    normal_y = np.where(face == 0, 0.0, face * math.sqrt(3) / 2)
+    normal_z = np.where(face == 0, 1.0, 0.5)
+    lambert = np.clip(normal_y * ly + normal_z * lz, 0, 1)
+    shade = 0.35 + 0.7 * lambert
+    # the rounded edges between faces catch a thin highlight, or fall into shade
+    for corner in (-r / 2, r / 2):
+        side = 1.0 if corner * ly > 0 else -0.6
+        shade = shade + 0.18 * side * np.exp(-((y - corner) / 0.9) ** 2)
+    # lacquer: a soft sheen along each face that waxes and wanes along the pencil
+    sheen = np.clip(_stretched(1, n, 1, max(3, n // 120), rng), 0, 1)[0][None, :]
+    shade = shade + 0.22 * sheen * lambert ** 6
+    body = paint * shade[..., None] * (1 + 0.025 * _fine(h, n, rng, 0.8))[..., None]
+    # dents and scratches in the paint
+    nicks = _scratches(h, n, rng, rng.randint(0, 6)) * (np.abs(y) < r)
+    body = body + (230 - body) * 0.35 * nicks[..., None]
+
+    tip = rng.uniform(1.6, 2.4) * unit
+    end = 0 if rng.random() < 0.35 else rng.uniform(1.3, 1.8) * unit
+    # sharpened end: the cone cuts the faces closer to the point at their middles than at
+    # their corners, which gives the scalloped edge of the paint
+    cut = tip * radius
+    half = np.where(x < tip, r * np.clip(x / tip, 0.02, 1), r)
+    alpha = _smoothstep(half - np.abs(y), -0.7, 0.7) * _smoothstep(n - 1.5 - x, 0, 1.5)
+    cone_y = y / np.maximum(half, 1e-3)
+    roll = np.sqrt(np.clip(1 - cone_y ** 2, 0, 1))
+    grain = _stretched(h, n, max(2, h // 2), max(2, n // 25), rng)
+    wood = np.array((224, 186, 138), np.float32) * (0.55 + 0.45 * roll + 0.25 * cone_y * ly + 0.05 * grain)[..., None]
+    rgb = np.where((x < cut)[..., None], wood, body)
+    lead = tip * rng.uniform(0.18, 0.28)
+    graphite = np.array((58, 58, 62), np.float32) * (0.75 + 0.35 * roll)[..., None]
+    graphite = graphite + 90 * np.exp(-((cone_y - 0.35 * np.sign(ly + 1e-6)) / 0.18) ** 2)[..., None]
+    rgb = np.where((x < lead)[..., None], graphite, rgb)
+    # printed lettering in foil near the back
+    mark = Image.new("L", (n, h), 0)
+    size = max(6, int(r * 0.75))
+    font = ImageFont.load_default(size=size)
+    ImageDraw.Draw(mark).text((n - end - rng.uniform(2.5, 4.5) * unit, h / 2 - size * 0.6),
+                              rng.choice(PENCIL_MARKS), fill=255, font=font)
+    mark = np.asarray(mark, np.float32) / 255 * (np.abs(y) < r / 2)
+    foil = np.array(rng.choice([(205, 170, 85), (230, 230, 225), (30, 30, 30)]), np.float32)
+    rgb = np.where((x > cut + 2)[..., None], rgb * (1 - mark[..., None]) + foil * (0.8 + 0.4 * shade)[..., None] * mark[..., None], rgb)
     if end:
+        # a crimped metal ferrule and the eraser, both round, not hexagonal
+        rr = np.clip(np.abs(y) / r, 0, 1)
+        round_shade = np.sqrt(np.clip(1 - rr ** 2, 0, 1))
         ferrule = (x > n - end) & (x < n - end * 0.45)
-        metal = np.array((185, 185, 180), np.float32) * (0.7 + 0.45 * np.cos(np.pi * y / d))[..., None]
-        metal *= (1 - 0.15 * (np.sin(x * 1.3) > 0.6))[..., None]
+        crimp = 1 - 0.3 * (np.sin((x - (n - end)) / (0.06 * unit) * math.pi) ** 8)
+        metal = np.array((190, 188, 180), np.float32) * (0.45 + 0.6 * round_shade * crimp)[..., None]
+        metal = metal + 120 * np.exp(-((y / r - 0.4 * np.sign(ly + 1e-6)) / 0.12) ** 2)[..., None]
         rgb = np.where(ferrule[..., None], metal, rgb)
-        rubber = np.array((225, 140, 140), np.float32) * (0.8 + 0.25 * np.cos(np.pi * y / d))[..., None]
-        rgb = np.where((x >= n - end * 0.45)[..., None], rubber, rgb)
+        rubber_len = end * 0.45
+        tail = np.clip((x - (n - rubber_len * 0.35)) / (rubber_len * 0.35), 0, 1)
+        rubber_half = r * 0.93 * np.sqrt(np.clip(1 - tail ** 2, 0, 1))
+        rubber = np.array(rng.choice([(222, 140, 138), (205, 120, 125)]), np.float32)
+        rubber = rubber * (0.6 + 0.4 * round_shade)[..., None] * (1 - 0.25 * tail)[..., None]
+        is_rubber = x >= n - rubber_len
+        rgb = np.where(is_rubber[..., None], rubber, rgb)
+        alpha = np.where(is_rubber, _smoothstep(rubber_half - np.abs(y), -0.7, 0.7), alpha)
     return _rgba(rgb, alpha), 1.0
 
 
@@ -438,7 +495,9 @@ def add_clutter(img, page_alpha, rng, shadow, unit=55.0):
         sx, sy = shadow[0] * height, shadow[1] * height
         cast = _shift(full, int(round(sx)), int(round(sy)))
         cast = gaussian_filter(cast, 3 + 2 * height) * (1 - full)
-        out *= (1 - 0.45 * np.clip(cast, 0, 1))[..., None]
+        # and right where it touches the table, a tight dark contact shadow
+        contact = gaussian_filter(_shift(full, int(np.sign(sx) * 2), int(np.sign(sy) * 2)), 1.6) * (1 - full)
+        out *= (1 - np.clip(0.45 * cast + 0.5 * contact, 0, 0.85))[..., None]
         region = out[fy0:fy1, fx0:fx1]
         rgb = obj[fy0 - y0:fy1 - y0, fx0 - x0:fx1 - x0, :3]
         region[:] = region * (1 - a[..., None]) + rgb * a[..., None]
