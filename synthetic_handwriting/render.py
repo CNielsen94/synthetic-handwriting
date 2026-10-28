@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from .fonts import RTL, choose_font, dominant_script, load_registry
 from .pen.skeleton import pen_ok
-from .wear import add_stains, add_wrinkles
+from .wear import add_edges, add_stains, add_wrinkles
 from .writing import H, LEFT_MARGIN, W, LayoutOverflow, bilinear, choose_pen, make_writer, write_text
 
 SIZE_STEPS = [1.0, 0.85, 0.72, 0.6]   # narrower ruling and smaller writing until the letter fits
@@ -21,7 +21,7 @@ SIZE_STEPS = [1.0, 0.85, 0.72, 0.6]   # narrower ruling and smaller writing unti
 # ---------------------------------------------------------------- page
 
 def make_paper(rng, scale=1.0, rtl=False):
-    """Blank sheet as RGBA; alpha holds the sheet's outline (torn edges).
+    """Blank sheet as RGBA; alpha holds the sheet's outline (wear.add_edges tears it).
     scale < 1 gives narrower ruling, for letters that need more lines.
     rtl puts the margin line on the right, as in Arabic and Hebrew notebooks."""
     kind = rng.choices(["lined", "squared", "plain"], weights=[5, 3, 2])[0]
@@ -50,14 +50,7 @@ def make_paper(rng, scale=1.0, rtl=False):
     noise = Image.fromarray(np.clip(grain, 0, 255).astype(np.uint8)).convert("RGB")
     paper = Image.blend(paper, noise, 0.06).convert("RGBA")
 
-    # torn out of a spiral notebook: ragged left edge
-    torn = rng.random() < 0.35
-    if torn:
-        alpha = Image.new("L", (W, H), 255)
-        pts = [(0, 0)] + [(rng.uniform(4, 26), y) for y in range(0, H + 12, 12)] + [(0, H)]
-        ImageDraw.Draw(alpha).polygon(pts, fill=0)
-        paper.putalpha(alpha)
-    return paper, {"kind": kind, "line_gap": line_gap, "top": top, "tint": tint, "torn_edge": torn}
+    return paper, {"kind": kind, "line_gap": line_gap, "top": top, "tint": tint}
 
 
 # ---------------------------------------------------------------- wear
@@ -245,6 +238,8 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None):
     page.alpha_composite(ink)
     page.putalpha(paper_img.getchannel("A"))
     page, stains = add_stains(page, rng)
+    page, edges = add_edges(page, rng, [row["page_box"] for row in writing["rows"]])
+    paper["torn_edge"] = edges["torn_edge"]          # kept here too: older labels and evaluate.py read it
     page, wrinkles = add_wrinkles(page, rng)
     page, folds_h, folds = add_folds(page, rng)
     photo, camera = photograph(page, rng, folds_h)
@@ -257,8 +252,8 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None):
         "hand": writer["hand"], "pen_writer": writer["pen"] if writer["hand"] == "pen" else None,
         "script": script, "size_factor": size_factor,
         "paper": paper, "pen": pen, "writer": writer, **writing,
-        "stains": stains, "wrinkles": wrinkles, "folds": folds, "camera": camera, "lines": lines,
+        "stains": stains, "edges": edges, "wrinkles": wrinkles, "folds": folds, "camera": camera, "lines": lines,
     }
     if keep_page:
-        return photo, meta, page          # page: after wear (stains, wrinkles, folds), before the camera
+        return photo, meta, page          # page: after wear (stains, edges, wrinkles, folds), before the camera
     return photo, meta

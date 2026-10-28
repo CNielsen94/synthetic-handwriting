@@ -8,7 +8,7 @@ page plus a small dict for the render metadata.
 import math
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 from scipy.ndimage import map_coordinates
 
 from .writing import H, W
@@ -239,3 +239,167 @@ def add_wrinkles(page, rng, level=None):
     out = np.stack([map_coordinates(arr[..., c], coords, order=1, mode="nearest") for c in range(4)], -1)
     out[..., :3] *= shade[..., None]
     return Image.fromarray(out.clip(0, 255).astype(np.uint8), "RGBA"), {"level": level, "creases": creases}
+
+
+# ---------------------------------------------------------------- edges
+
+# chance per page; a spiral tear and punched holes would share the left edge, so a page gets one of them
+EDGE_FEATURES = {"torn_edge": 0.3, "holes": 0.12, "corner": 0.1, "dog_ear": 0.18, "tear": 0.12}
+CORNERS = ["tl", "tr", "bl", "br"]
+
+
+def _clear(boxes, x0, y0, x1, y1, pad=15):
+    """True when the region stays off every line box."""
+    return all(x1 + pad <= bx0 or x0 - pad >= bx1 or y1 + pad <= by0 or y0 - pad >= by1
+               for bx0, by0, bx1, by1 in boxes)
+
+
+def _corner_view(a, corner):
+    """A view of the array flipped so that `corner` sits at [0, 0]; writes go through."""
+    if corner in ("tr", "br"):
+        a = a[:, ::-1]
+    if corner in ("bl", "br"):
+        a = a[::-1]
+    return a
+
+
+def _corner_box(corner, w, h):
+    x0 = W - w if corner in ("tr", "br") else 0
+    y0 = H - h if corner in ("bl", "br") else 0
+    return x0, y0, x0 + w, y0 + h
+
+
+def _cut(region, dist, rng, rough):
+    """Tear the paper along dist == 0 (dist > 0 keeps paper): the line wanders with
+    noise, the alpha frays, and a thin rim of whiter fibres shows along the tear."""
+    h, w = dist.shape
+    fine = _blur((np.random.default_rng(rng.randint(0, 2**31)).uniform(0, 1, (h, w))), 0.6) * 2 - 1
+    d = dist + rough * smooth_noise((h, w), max(2, max(h, w) // 60), rng) + 1.5 * fine
+    keep = _smoothstep(d, -0.7, 0.7)
+    rim = np.exp(-np.maximum(d, 0) / 2.5) * (d > 0)
+    region[..., :3] += (255 - region[..., :3]) * 0.45 * rim[..., None]
+    region[..., 3] *= keep
+
+
+def _torn_edge(arr, rng):
+    """Ripped out of a spiral pad: a ragged left edge with tabs left between the wire holes."""
+    w = 70
+    yy, xx = np.mgrid[0:H, 0:w].astype(np.float32)
+    pitch, phase = rng.uniform(52, 70), rng.uniform(0, 70)
+    tabs = (0.5 + 0.5 * np.cos(2 * math.pi * (yy - phase) / pitch)) ** 3
+    edge = 16 + 7 * smooth_noise((H, w), 30, rng) + rng.uniform(6, 16) * tabs
+    _cut(arr[:, :w], xx - edge, rng, 2.5)
+
+
+def _holes(arr, rng, boxes):
+    n = rng.choice([2, 4])
+    cx, r = rng.uniform(48, 70), rng.uniform(18, 24)
+    spacing = H * rng.uniform(0.27, 0.31) if n == 2 else H * rng.uniform(0.2, 0.24)
+    mid = H / 2 + rng.gauss(0, 20)
+    ys = [mid + spacing * (k - (n - 1) / 2) for k in range(n)]
+    if not all(_clear(boxes, cx - r, y - r, cx + r, y + r) for y in ys):
+        return 0
+    for cy in ys:
+        x0, y0 = int(cx - r - 6), int(cy - r - 6)
+        size = int(2 * r + 12)
+        yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+        dist = np.hypot(xx + x0 - cx, yy + y0 - cy) - r
+        _cut(arr[y0:y0 + size, x0:x0 + size], dist, rng, 0.4)
+    return n
+
+
+def _missing_corner(arr, rng, boxes, corner):
+    a, b = rng.uniform(70, 240), rng.uniform(70, 240)
+    w, h = int(a * 1.3) + 10, int(b * 1.3) + 10
+    if not _clear(boxes, *_corner_box(corner, w, h)):
+        return False
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    dist = (xx / a + yy / b - 1) * min(a, b) * 0.7
+    region = _corner_view(arr, corner)[:h, :w]
+    _cut(region, dist, rng, 7)
+    return True
+
+
+def _dog_ear(arr, rng, boxes, corner, tint):
+    """The corner folded over onto the front: the corner itself is gone, and the
+    triangle beyond the fold shows the plain back of the sheet."""
+    a = rng.uniform(70, 170)
+    b = a * rng.uniform(0.8, 1.25)
+    size = int(max(a, b) + 25)
+    if not _clear(boxes, *_corner_box(corner, size, size)):
+        return False
+    view = _corner_view(arr, corner)
+    region = view[:size, :size]
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    nx, ny = 1 / a, 1 / b
+    norm = math.hypot(nx, ny)
+    nx, ny = nx / norm, ny / norm
+    side = (xx - a) * nx + yy * ny                        # < 0: the corner that was folded away
+    rx, ry = xx - 2 * side * nx, yy - 2 * side * ny       # where each pixel would come from
+    flap = (side > 0) & (rx >= 0) & (ry >= 0) & (rx / a + ry / b < 1)
+    flap = _blur(flap.astype(np.float32), 0.7)
+    gone = _smoothstep(-side, -0.7, 0.7)
+    # shadow cast by the flap onto the page next to it
+    shadow = np.clip(_blur(flap, 5) - flap, 0, 1)
+    back = np.array(tint, np.float32) * rng.uniform(0.9, 0.97)
+    shade = 1 + 0.06 * np.clip(side / 30, 0, 1)           # the flap catches more light away from the fold
+    region[..., :3] *= (1 - 0.35 * shadow)[..., None]
+    region[..., :3] = region[..., :3] * (1 - flap[..., None]) + (back * shade[..., None]) * flap[..., None]
+    region[..., 3] = np.maximum(region[..., 3] * (1 - gone), 255 * flap)
+    return True
+
+
+def _tear(arr, rng, boxes, sides):
+    """A short rip running in from one edge."""
+    side = rng.choice(sides)
+    length = rng.uniform(25, 70)
+    along = rng.uniform(0.15, 0.85)
+    start = {"top": (along * W, 0), "bottom": (along * W, H), "left": (0, along * H), "right": (W, along * H)}[side]
+    inward = {"top": (0, 1), "bottom": (0, -1), "left": (1, 0), "right": (-1, 0)}[side]
+    pts, (x, y) = [start], start
+    t = math.atan2(inward[1], inward[0])
+    for _ in range(int(length / 6)):
+        t += rng.gauss(0, 0.35)
+        x, y = x + 6 * math.cos(t), y + 6 * math.sin(t)
+        pts.append((x, y))
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    x0, y0 = max(0, int(min(xs)) - 12), max(0, int(min(ys)) - 12)
+    x1, y1 = min(W, int(max(xs)) + 12), min(H, int(max(ys)) + 12)
+    if not _clear(boxes, x0, y0, x1, y1):
+        return False
+    slit = Image.new("L", (x1 - x0, y1 - y0), 0)
+    draw = ImageDraw.Draw(slit)
+    width = rng.uniform(2, 4)
+    for k, (p, q) in enumerate(zip(pts, pts[1:])):     # the rip narrows towards its end
+        wk = max(1, round(width * (1 - k / len(pts))))
+        draw.line([(p[0] - x0, p[1] - y0), (q[0] - x0, q[1] - y0)], fill=255, width=wk)
+    dist = 2.0 - 6 * _blur(np.asarray(slit, np.float32) / 255, 1.0)
+    _cut(arr[y0:y1, x0:x1], dist, rng, 0.8)
+    return True
+
+
+def add_edges(page, rng, boxes, force=None):
+    """Torn spiral edge, punched holes, a torn-off or folded corner, a small rip.
+    None of them reaches a line box. force: a set of features to apply for sure."""
+    arr = np.asarray(page, np.float32).copy()
+    want = {f for f, p in EDGE_FEATURES.items() if rng.random() < p}
+    if force is not None:
+        want = set(force)
+    elif "torn_edge" in want:
+        want.discard("holes")
+    tint = tuple(int(v) for v in arr[H // 2, W - 5, :3])
+    corners = rng.sample(CORNERS, 2)
+    meta = {"torn_edge": False, "holes": 0, "corner": None, "dog_ear": None, "tear": False}
+    if "torn_edge" in want and _clear(boxes, 0, 0, 70, H):
+        _torn_edge(arr, rng)
+        meta["torn_edge"] = True
+    if "holes" in want and not meta["torn_edge"]:
+        meta["holes"] = _holes(arr, rng, boxes)
+    if "corner" in want and _missing_corner(arr, rng, boxes, corners[0]):
+        meta["corner"] = corners[0]
+    if "dog_ear" in want and _dog_ear(arr, rng, boxes, corners[1], tint):
+        meta["dog_ear"] = corners[1]
+    sides = ["top", "bottom", "right"] + ([] if meta["torn_edge"] or meta["holes"] else ["left"])
+    if "tear" in want:
+        meta["tear"] = _tear(arr, rng, boxes, sides)
+    return Image.fromarray(arr.clip(0, 255).astype(np.uint8), "RGBA"), meta

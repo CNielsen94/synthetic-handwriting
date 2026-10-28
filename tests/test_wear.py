@@ -96,3 +96,70 @@ def test_writing_moves_at_most_two_pixels():
 def test_wrinkle_levels_vary_across_pages():
     levels = Counter(wear.add_wrinkles(_blank(), random.Random(s))[1]["level"] for s in range(60))
     assert set(levels) == {"flat", "light", "crumpled"}
+
+
+BOXES = [[230, 220, 1450, 300], [230, 310, 1400, 390], [230, 400, 900, 480]]
+
+
+def _alpha(img):
+    return np.asarray(img.getchannel("A"))
+
+
+def test_edges_are_deterministic():
+    a, ma = wear.add_edges(_blank(), random.Random(3), BOXES, force={"torn_edge", "dog_ear", "holes"})
+    b, mb = wear.add_edges(_blank(), random.Random(3), BOXES, force={"torn_edge", "dog_ear", "holes"})
+    assert a.tobytes() == b.tobytes() and ma == mb
+
+
+def test_edges_never_touch_the_writing():
+    # boxes covering nearly the whole sheet leave room only for the outer margin
+    big = [[100, 100, wear.W - 100, wear.H - 100]]
+    for s in range(30):
+        for boxes in (BOXES, big):
+            out, _ = wear.add_edges(_blank(), random.Random(s), boxes, force=set(wear.EDGE_FEATURES))
+            arr, ref = np.asarray(out), np.asarray(_blank())
+            for x0, y0, x1, y1 in boxes:
+                assert (arr[y0:y1, x0:x1] == ref[y0:y1, x0:x1]).all(), (s, boxes)
+
+
+def test_torn_edge_is_ragged_and_fibrous():
+    out, meta = wear.add_edges(_blank(), random.Random(4), BOXES, force={"torn_edge"})
+    assert meta["torn_edge"]
+    edge = (_alpha(out)[:, :120] > 128).argmax(axis=1)       # first paper pixel in each row
+    assert 0 < edge.max() < 60
+    assert edge.std() > 2                                     # wanders
+    assert np.abs(np.diff(edge.astype(float))).mean() > 0.3  # and is rough row to row
+    rows = np.asarray(out)[1000, :80, :3].astype(float).sum(axis=1)
+    assert rows.max() > np.asarray(_blank())[0, 0, :3].astype(float).sum()   # whiter fibres at the tear
+
+
+def test_punched_holes_go_through_the_sheet():
+    from skimage.measure import label
+    out, meta = wear.add_edges(_blank(), random.Random(5), BOXES, force={"holes"})
+    holes = label(_alpha(out)[:, :200] < 128)
+    assert meta["holes"] in (2, 4) and holes.max() == meta["holes"]
+
+
+def test_dog_ear_and_missing_corner_take_a_corner_away():
+    for feature in ("dog_ear", "corner"):
+        out, meta = wear.add_edges(_blank(), random.Random(6), BOXES, force={feature})
+        a = _alpha(out)
+        corners = {"tl": a[2, 2], "tr": a[2, -3], "bl": a[-3, 2], "br": a[-3, -3]}
+        assert corners[meta[feature]] == 0
+        assert sum(v == 0 for v in corners.values()) == 1
+
+
+def test_small_tear_cuts_in_from_an_edge():
+    out, meta = wear.add_edges(_blank(), random.Random(7), BOXES, force={"tear"})
+    assert meta["tear"]
+    assert (_alpha(out) < 128).sum() > 30
+
+
+def test_edge_features_vary_across_pages():
+    seen, plain = Counter(), 0
+    for s in range(80):
+        _, meta = wear.add_edges(_blank(), random.Random(s), BOXES)
+        found = [f for f in wear.EDGE_FEATURES if meta[f]]
+        seen.update(found)
+        plain += not found
+    assert set(seen) == set(wear.EDGE_FEATURES) and plain >= 10
