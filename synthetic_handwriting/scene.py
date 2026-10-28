@@ -255,7 +255,6 @@ def _pencil(rng, unit):
     ly = math.sin(tilt)
 
     tip = rng.uniform(1.6, 2.4) * unit
-    end = 0 if rng.random() < 0.35 else rng.uniform(1.3, 1.8) * unit
     # sharpened end: the cone cuts the faces closer to the point at their middles than at
     # their corners, which gives the scalloped edge of the paint
     cut = tip * radius
@@ -280,61 +279,12 @@ def _pencil(rng, unit):
     mark = Image.new("L", (n, h), 0)
     size = max(6, int(r * 0.75))
     font = ImageFont.load_default(size=size)
-    ImageDraw.Draw(mark).text((n - end - rng.uniform(2.5, 4.5) * unit, h / 2 - size * 0.6),
+    ImageDraw.Draw(mark).text((n - rng.uniform(2.5, 4.5) * unit, h / 2 - size * 0.6),
                               rng.choice(PENCIL_MARKS), fill=255, font=font)
     mark = np.asarray(mark, np.float32) / 255 * (np.abs(y) < r / 2)
     foil = np.array(rng.choice([(205, 170, 85), (230, 230, 225), (30, 30, 30)]), np.float32)
     rgb = np.where((x > cut + 2)[..., None], rgb * (1 - mark[..., None]) + foil * (0.8 + 0.4 * shade)[..., None] * mark[..., None], rgb)
-    if end:
-        rgb, alpha = _pencil_end(rgb, alpha, x, y, n, r, end, unit, tilt, centre, width, along * bars, rng)
     return _rgba(rgb, alpha), 1.0
-
-
-def _pencil_end(rgb, alpha, x, y, n, r, end, unit, tilt, centre, width, window_along, rng):
-    """The metal ferrule and the eraser at the back of a pencil, both round. The ferrule
-    is a mirror: it shows the same window as the lacquer, squeezed into a narrow band,
-    with the crimped grooves catching the light on one side."""
-    f0, f1 = n - end, n - end * 0.45
-    theta = np.arcsin(np.clip(y / r, -0.999, 0.999))
-    phi = 2 * theta
-    window = _smoothstep(width * 0.6 - np.abs(phi - centre), -0.06, 0.06) * window_along[None, :]
-    # the room reflected in it: brighter towards the ceiling, darker at the grazing sides
-    room = 0.42 + 0.3 * np.cos(phi * 0.8) + 0.2 * np.clip(np.cos(theta - tilt), 0, 1)
-    env = room + 0.8 * window - 0.15 * _smoothstep(np.abs(phi), 1.3, 1.9)
-    flen = f1 - f0
-    grooves = np.zeros_like(x)
-    for start in (f0 + 0.12 * flen, f1 - 0.3 * flen):
-        for k in range(rng.randint(2, 3)):
-            xc, sg = start + k * 0.07 * unit, 0.018 * unit
-            u = (x - xc) / sg
-            grooves += -u * np.exp(-u * u / 2) * 0.35 - 0.2 * np.exp(-u * u / 2)
-    brushed = 0.06 * _stretched(*x.shape, 3, max(2, int(flen / 2)), rng)
-    metal = np.array(rng.choices([(200, 200, 196), (212, 178, 95), (150, 160, 170), (175, 60, 55)],
-                                 weights=[6, 3, 1, 1])[0], np.float32)
-    shine = np.clip(env * (1 + grooves + brushed), 0.05, 1.6)
-    ferrule = metal * shine[..., None] + 60 * window[..., None]
-    # a thin shadowed lip where the metal is crimped onto the paint
-    ferrule *= (1 - 0.35 * np.exp(-((x - f0) / (0.03 * unit)) ** 2))[..., None]
-    in_ferrule = (x > f0) & (x < f1)
-    rgb = np.where(in_ferrule[..., None], ferrule, rgb)
-
-    # the eraser: matte rubber, worn down at a slant and grey with graphite at its tip
-    rubber_len = n - f1
-    slant = rng.uniform(-0.6, 0.6)
-    worn = rubber_len * rng.uniform(0.3, 0.5)
-    tail = np.clip((x - (n - worn) - slant * y) / worn, 0, 1)
-    half = r * 0.95 * np.sqrt(np.clip(1 - tail ** 2, 0, 1))
-    colour = np.array(rng.choice([(214, 146, 140), (200, 128, 126), (222, 168, 150)]), np.float32)
-    matte = 0.5 + 0.38 * np.clip(np.cos(theta - tilt), 0, 1) + 0.1 * np.cos(theta)
-    speckle = 1 + 0.035 * _fine(*x.shape, rng, 0.6) + 0.04 * smooth_noise(x.shape, 3, rng)
-    rubber = colour * (matte * speckle)[..., None]
-    grime = np.clip(tail ** 0.7 * (0.55 + 0.3 * smooth_noise(x.shape, 4, rng)), 0, 0.8)
-    rubber = rubber * (1 - grime[..., None]) + np.array((128, 118, 118), np.float32) * grime[..., None]
-    rubber *= (1 - 0.3 * np.exp(-np.maximum(x - f1, 0) / (0.07 * unit)))[..., None]   # in the ferrule's shadow
-    is_rubber = x >= f1
-    rgb = np.where(is_rubber[..., None], rubber, rgb)
-    alpha = np.where(is_rubber, _smoothstep(half - np.abs(y), -0.7, 0.7), alpha)
-    return rgb, alpha
 
 
 def _pen(rng, unit):
