@@ -74,7 +74,12 @@ def test_clutter_kinds_vary():
 
 @pytest.mark.skipif(not os.path.exists(os.path.join(FONTS, "coverage.json")),
                     reason="run: python -m synthetic_handwriting.fonts fetch")
-def test_photo_records_the_table():
-    _, meta = render.render_letter(markup.parse("Dear Grandma\nLeo"), FONTS, random.Random(4))
-    cam = meta["camera"]
-    assert cam["background"] in scene.SURFACES and isinstance(cam["clutter"], list)
+def test_photo_records_the_table_and_clutter_is_off_unless_asked():
+    letter = markup.parse("Dear Grandma\nLeo")
+    placed = 0
+    for s in range(6):
+        _, meta = render.render_letter(letter, FONTS, random.Random(s))
+        assert meta["camera"]["background"] in scene.SURFACES and meta["camera"]["clutter"] == []
+        _, meta = render.render_letter(letter, FONTS, random.Random(s), clutter=True)
+        placed += len(meta["camera"]["clutter"])
+    assert placed > 0

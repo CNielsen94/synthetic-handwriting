@@ -90,7 +90,7 @@ def table_photo(u, v, rng):
     return bg, table
 
 
-def photograph(page, rng, folds_h):
+def photograph(page, rng, folds_h, clutter=False):
     out_w, out_h = 1500, 2000                    # 3:4 phone portrait
     scale = rng.uniform(0.74, 0.88)
     pw, ph = out_w * scale, out_w * scale * H / W
@@ -130,7 +130,9 @@ def photograph(page, rng, folds_h):
 
     bg, table = table_photo(table_u, table_v, rng)
     shadow = (rng.uniform(4, 14), rng.uniform(4, 14))
-    bg, clutter, _ = scene.add_clutter(bg, alpha[..., 0], rng, shadow, unit=pw / 21)
+    items = []
+    if clutter:                                     # objects around the sheet: flavour, off by default
+        bg, items, _ = scene.add_clutter(bg, alpha[..., 0], rng, shadow, unit=pw / 21)
     # drop shadow of the sheet
     sh = Image.fromarray((alpha[..., 0] * 255).astype(np.uint8))
     sh = sh.transform(sh.size, Image.Transform.AFFINE, (1, 0, -shadow[0], 0, 1, -shadow[1]))
@@ -162,7 +164,7 @@ def photograph(page, rng, folds_h):
     quality = rng.randint(55, 85)
     buf = io.BytesIO()
     photo.save(buf, "JPEG", quality=quality)
-    meta = {"background": table["kind"], "table": table, "clutter": clutter, "rotation_deg": round(rot, 2), "keystone": round(keystone, 3),
+    meta = {"background": table["kind"], "table": table, "clutter": items, "rotation_deg": round(rot, 2), "keystone": round(keystone, 3),
             "phone_shadow": phone_shadow, "white_balance": wb, "jpeg_quality": quality,
             "page_corners": [[round(a), round(b)] for a, b in corners],
             # page -> photo, for mapping line boxes; render_letter removes it from the metadata
@@ -183,10 +185,11 @@ def map_box(box, matrix, size):
 
 # ---------------------------------------------------------------- all together
 
-def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None):
+def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None, clutter=False):
     """letter: markup.Letter. Returns (PIL image, render metadata).
     hand forces "pen" or "glyph", font forces a font file name; both default to
-    a random choice. keep_page also returns the flat page (see lines.py)."""
+    a random choice. keep_page also returns the flat page (see lines.py). clutter puts
+    a few objects (pencils, pens, a mug...) on the table around the sheet."""
     all_text = "".join(c for line in letter.lines for w in line for c, _ in w["chars"])
     if font:
         font_path, script = os.path.join(font_dir, font), dominant_script(all_text)
@@ -218,7 +221,7 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None):
     page, texture = add_texture(page, rng)
     page, wrinkles = add_wrinkles(page, rng)
     page, folds_h, folds = add_folds(page, rng)
-    photo, camera = photograph(page, rng, folds_h)
+    photo, camera = photograph(page, rng, folds_h, clutter)
     to_photo = np.array(camera.pop("page_to_photo"))
     lines = [{"text": row["text"], "page_box": row["page_box"], "baseline": row["baseline"],
               "photo_quad": map_box(row["page_box"], to_photo, photo.size)}

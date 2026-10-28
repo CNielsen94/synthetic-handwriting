@@ -39,7 +39,7 @@ def safe_id(s):
 
 
 def render_one(job):
-    record, variant, out_dir, font_dir, base_seed, overwrite, lines_dir = job
+    record, variant, out_dir, font_dir, base_seed, overwrite, lines_dir, clutter = job
     rid = safe_id(record["id"])
     stem = f"{rid}_{variant}"
     image_rel, label_rel = f"images/{stem}.jpg", f"labels/{stem}.json"
@@ -54,7 +54,7 @@ def render_one(job):
         if not isinstance(text, str) or not text.strip():
             raise ValueError("record has no text")
         letter = parse(text)
-        rendered = render_letter(letter, font_dir, random.Random(seed), keep_page=bool(lines_dir))
+        rendered = render_letter(letter, font_dir, random.Random(seed), keep_page=bool(lines_dir), clutter=clutter)
         image, meta = rendered[0], rendered[1]
     except (UnsupportedText, LayoutOverflow, ValueError) as e:
         return {**row, "image": None, "label": None, "status": "error", "error": str(e)}
@@ -109,13 +109,14 @@ def read_records(path):
     return records
 
 
-def run(input_path, out_dir, font_dir="fonts", variants=1, workers=None, seed=0, overwrite=False, lines_dir=None):
+def run(input_path, out_dir, font_dir="fonts", variants=1, workers=None, seed=0, overwrite=False, lines_dir=None,
+        clutter=False):
     records = read_records(input_path)
     os.makedirs(os.path.join(out_dir, "images"), exist_ok=True)
     os.makedirs(os.path.join(out_dir, "labels"), exist_ok=True)
     if lines_dir:
         os.makedirs(lines_dir, exist_ok=True)
-    jobs = [(r, k, out_dir, font_dir, seed, overwrite, lines_dir) for r in records for k in range(variants)]
+    jobs = [(r, k, out_dir, font_dir, seed, overwrite, lines_dir, clutter) for r in records for k in range(variants)]
     workers = workers or max(1, (os.cpu_count() or 2) - 1)
     counts = {"ok": 0, "skipped": 0, "error": 0}
     t0 = time.time()
@@ -155,9 +156,10 @@ def main(argv=None):
     ap.add_argument("--workers", type=int)
     ap.add_argument("--seed", default="0")
     ap.add_argument("--overwrite", action="store_true")
+    ap.add_argument("--clutter", action="store_true", help="put pencils, pens, a mug... on the table around the sheet")
     ap.add_argument("--lines", help="also export every line as a flat and a photo crop, with lines.jsonl, here")
     a = ap.parse_args(argv)
-    counts = run(a.input, a.out_dir, a.fonts, a.variants, a.workers, a.seed, a.overwrite, a.lines)
+    counts = run(a.input, a.out_dir, a.fonts, a.variants, a.workers, a.seed, a.overwrite, a.lines, a.clutter)
     return 1 if counts["error"] else 0
 
 

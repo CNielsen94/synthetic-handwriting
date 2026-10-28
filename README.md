@@ -85,6 +85,10 @@ Markup inside `text`:
 photo, straightened), 64 px high, with its visible text in `DIR/lines.jsonl`;
 lines made only of crossed-out words are not exported. Resumable like the rest.
 
+`--clutter` also lays a few objects on the table around the sheet (pencils,
+pens, a mug, crumbs, a book, an eraser), never on it. They are flavour and
+off by default; `render.camera.clutter` lists what was placed.
+
 `--variants N` renders each page N times with different hand, paper and
 camera. Renders are deterministic in `(--seed, id, variant)`; finished renders
 are skipped on a rerun, so an interrupted batch resumes with the same command.
@@ -101,7 +105,9 @@ marks, fingerprints and eraser smears, all built from noise so none comes
 out round; a spiral-torn edge, punched holes, a torn-off or dog-eared corner,
 small rips (all kept clear of the writing); crumpling that the writing bends
 with; uneven fold creases; and a phone photo with perspective, a curling
-sheet, shadows, uneven light, white balance, noise and JPEG compression.
+sheet, shadows, uneven light, white balance, noise and JPEG compression. The
+sheet lies on wood, laminate, a stone counter, a tablecloth, carpet or
+painted wood, built in the page's own plane so it shares the perspective.
 
 ![Before and after the paper wear layer](docs/images/realism_before_after.jpg)
 
@@ -265,6 +271,7 @@ synthetic_handwriting/
   pen/          the simulated pen: font skeletons, strokes, pressure
   render.py     paper, phone photo
   wear.py       stains, edges, texture, wrinkles, folds
+  scene.py      table surfaces and optional clutter
   lines.py      line crops
   shaping.py    harfbuzz + freetype text rendering
   fonts.py      font list, download, script coverage, font choice
