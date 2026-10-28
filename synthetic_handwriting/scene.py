@@ -10,9 +10,9 @@ import math
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, gaussian_filter1d
 
-from .wear import _blob, _smoothstep, smooth_noise
+from .wear import _blob, _smoothstep, _wave, smooth_noise
 
 SURFACES = {"wood": 30, "laminate": 20, "counter": 12, "cloth": 15, "carpet": 10, "painted": 13}
 CLUTTER = {"pencil": 30, "pen": 20, "mug": 15, "crumbs": 15, "book": 10, "eraser": 10}
@@ -223,25 +223,36 @@ def _pencil(rng, unit):
     r = d / 2
     paint = np.array(rng.choice([(222, 172, 38), (190, 45, 40), (40, 105, 68), (38, 66, 140), (32, 32, 36),
                                  (120, 70, 140)]), np.float32)
+    paint = 0.85 * paint + 0.15 * paint.mean()           # real paint is never poster-bright
     face, radius = _hex_profile(y, r)
-    # light from one side and above; each face is lit by its angle to the light
-    ly = rng.uniform(-0.7, 0.7)
-    lz = math.sqrt(1 - ly * ly)
-    normal_y = np.where(face == 0, 0.0, face * math.sqrt(3) / 2)
-    normal_z = np.where(face == 0, 1.0, 0.5)
-    lambert = np.clip(normal_y * ly + normal_z * lz, 0, 1)
-    shade = 0.35 + 0.7 * lambert
-    # the rounded edges between faces catch a thin highlight, or fall into shade
-    for corner in (-r / 2, r / 2):
-        side = 1.0 if corner * ly > 0 else -0.6
-        shade = shade + 0.18 * side * np.exp(-((y - corner) / 0.9) ** 2)
-    # lacquer: a soft sheen along each face that waxes and wanes along the pencil
-    sheen = np.clip(_stretched(1, n, 1, max(3, n // 120), rng), 0, 1)[0][None, :]
-    shade = shade + 0.22 * sheen * lambert ** 6
-    body = paint * shade[..., None] * (1 + 0.025 * _fine(h, n, rng, 0.8))[..., None]
-    # dents and scratches in the paint
+    # the surface normal across the pencil, as an angle from straight up: flat faces
+    # with the corners between them rounded off
+    col = np.where(face[:, :1] == 0, 0.0, face[:, :1] * math.pi / 3)
+    theta = gaussian_filter1d(col, 0.07 * d, axis=0) * np.ones((1, n), np.float32)
+    tilt = rng.uniform(-0.6, 0.6)                          # where the light comes from, across the pencil
+    diffuse = np.clip(np.cos(theta - tilt), 0, 1)
+    peel = _fine(h, n, rng, 1.8)                           # the orange-peel texture of sprayed lacquer
+    streaks = _stretched(h, n, max(2, h // 2), 3, rng)
+    # gloss: each point reflects whatever lies in its mirror direction, mostly a window
+    # with its bars and whatever stands in front of it, so the highlight breaks up
+    phi = 2 * theta
+    centre, width = rng.uniform(-0.9, 0.9), rng.uniform(0.15, 0.45)
+    window = _smoothstep(width - np.abs(phi - centre), -0.1, 0.1)
+    along = np.clip(0.55 + 0.7 * _wave(n, rng.randint(3, 9), rng), 0, 1)
+    bars = _smoothstep(np.abs(_wave(n, rng.randint(2, 5), rng)), 0.0, 0.12)
+    window = window * (along * bars)[None, :] + 0.08
+    fresnel = 0.05 + 0.95 * (1 - np.cos(theta)) ** 5
+    gloss = rng.uniform(0.2, 0.5) * window * (0.6 + 3 * fresnel) * np.clip(1 + 0.12 * peel, 0, 2)
+    body = paint * (0.28 + 0.78 * diffuse * (1 + 0.02 * peel + 0.015 * streaks))[..., None] + 255 * gloss[..., None]
+    # chipped corners showing the wood underneath, and the odd scratch
+    chips = (_fine(h, n, rng, 1.0) > 2.3 * rng.uniform(0.6, 1.0)) * (
+        np.exp(-((np.abs(y) - r / 2) / 1.3) ** 2) + np.exp(-((np.abs(y) - r) / 1.3) ** 2))
+    chips = np.clip(gaussian_filter(chips.astype(np.float32), 0.6) * 2, 0, 1)
+    body = body * (1 - chips[..., None]) + np.array((215, 180, 135), np.float32) * chips[..., None]
     nicks = _scratches(h, n, rng, rng.randint(0, 6)) * (np.abs(y) < r)
-    body = body + (230 - body) * 0.35 * nicks[..., None]
+    body = body + (230 - body) * 0.25 * nicks[..., None]
+    shade = diffuse
+    ly = math.sin(tilt)
 
     tip = rng.uniform(1.6, 2.4) * unit
     end = 0 if rng.random() < 0.35 else rng.uniform(1.3, 1.8) * unit
@@ -253,7 +264,13 @@ def _pencil(rng, unit):
     cone_y = y / np.maximum(half, 1e-3)
     roll = np.sqrt(np.clip(1 - cone_y ** 2, 0, 1))
     grain = _stretched(h, n, max(2, h // 2), max(2, n // 25), rng)
-    wood = np.array((224, 186, 138), np.float32) * (0.55 + 0.45 * roll + 0.25 * cone_y * ly + 0.05 * grain)[..., None]
+    # the sharpener's blade leaves fine ridges spiralling round the cone
+    around = np.arcsin(np.clip(cone_y, -1, 1))
+    ridges = np.sin(16 * around + x / (0.12 * unit))
+    wood = np.array((224, 186, 138), np.float32) * (0.55 + 0.45 * roll + 0.25 * cone_y * ly + 0.06 * grain
+                                                     + 0.05 * ridges + 0.04 * _fine(h, n, rng, 0.7))[..., None]
+    # graphite dust smudged on the wood next to the lead
+    wood *= (1 - 0.35 * np.exp(-np.maximum(x - tip * 0.25, 0) / (0.25 * unit)))[..., None]
     rgb = np.where((x < cut)[..., None], wood, body)
     lead = tip * rng.uniform(0.18, 0.28)
     graphite = np.array((58, 58, 62), np.float32) * (0.75 + 0.35 * roll)[..., None]
@@ -499,7 +516,13 @@ def add_clutter(img, page_alpha, rng, shadow, unit=55.0):
         contact = gaussian_filter(_shift(full, int(np.sign(sx) * 2), int(np.sign(sy) * 2)), 1.6) * (1 - full)
         out *= (1 - np.clip(0.45 * cast + 0.5 * contact, 0, 0.85))[..., None]
         region = out[fy0:fy1, fx0:fx1]
-        rgb = obj[fy0 - y0:fy1 - y0, fx0 - x0:fx1 - x0, :3]
+        rgb = obj[fy0 - y0:fy1 - y0, fx0 - x0:fx1 - x0, :3].copy()
+        # the table lights the object's shaded side with its own colour
+        around = region[a < 0.05]
+        if around.size:
+            table = around.reshape(-1, 3).mean(axis=0)
+            dark = 1 - rgb.mean(axis=2, keepdims=True) / 255
+            rgb += 0.18 * dark * (table - rgb)
         region[:] = region * (1 - a[..., None]) + rgb * a[..., None]
         mask = np.maximum(mask, full)
         items.append({"kind": kind, "center": [round(cx), round(cy)], "angle": round(angle)})
