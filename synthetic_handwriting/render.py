@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from .fonts import RTL, choose_font, dominant_script, load_registry
 from .pen.skeleton import pen_ok
-from .wear import add_edges, add_stains, add_texture, add_wrinkles, bleed_ink
+from .wear import add_edges, add_folds, add_stains, add_texture, add_wrinkles, bleed_ink
 from .writing import H, LEFT_MARGIN, W, LayoutOverflow, bilinear, choose_pen, make_writer, write_text
 
 SIZE_STEPS = [1.0, 0.85, 0.72, 0.6]   # narrower ruling and smaller writing until the letter fits
@@ -54,33 +54,6 @@ def make_paper(rng, scale=1.0, rtl=False):
 
 
 # ---------------------------------------------------------------- wear
-
-def add_folds(page, rng):
-    """Letter folded in thirds (and sometimes in half across): creases + panel shading."""
-    folds_h = [] if rng.random() < 0.25 else [H / 3 + rng.gauss(0, 15), 2 * H / 3 + rng.gauss(0, 15)]
-    folds_v = [W / 2 + rng.gauss(0, 20)] if rng.random() < 0.3 else []
-    shade = np.ones((H, W), np.float32)
-    ys = np.arange(H, dtype=np.float32)[:, None]
-    xs = np.arange(W, dtype=np.float32)[None, :]
-    for c in folds_h:
-        side = rng.choice([-1, 1])
-        dist = ys - c
-        shade *= 1 - 0.05 * np.exp(-np.maximum(side * dist, 0) / 120)        # paper tilts away on one side
-        shade *= 1 - 0.18 * np.exp(-(dist / 2.0) ** 2)                       # dark crease line
-        shade *= 1 + 0.08 * np.exp(-((dist + side * 4) / 3.0) ** 2)          # highlight on the ridge
-    for c in folds_v:
-        dist = xs - c
-        shade *= 1 - 0.14 * np.exp(-(dist / 2.0) ** 2)
-        shade *= 1 + 0.06 * np.exp(-((dist - 4) / 3.0) ** 2)
-    # each panel sits at a slightly different angle to the light
-    edges_h = [0] + sorted(int(c) for c in folds_h) + [H]
-    for a, b in zip(edges_h, edges_h[1:]):
-        shade[a:b] *= rng.uniform(0.95, 1.03)
-    arr = np.asarray(page, np.float32)
-    arr[..., :3] *= shade[..., None]
-    folds = {"horizontal": len(folds_h), "vertical": len(folds_v)}
-    return Image.fromarray(arr.clip(0, 255).astype(np.uint8), "RGBA"), folds_h, folds
-
 
 # ---------------------------------------------------------------- photo
 

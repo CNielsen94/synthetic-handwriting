@@ -44,7 +44,7 @@ def _blur(a, radius):
 # ---------------------------------------------------------------- stains
 
 STAIN_KINDS = {"ring": 3, "splash": 3, "water": 2, "fingerprint": 2, "eraser": 1}
-COFFEE = [(140, 95, 50), (120, 80, 45), (160, 120, 75)]
+COFFEE = [(170, 115, 45), (155, 100, 40), (185, 135, 60)]      # dried coffee goes amber as it oxidises
 
 
 def _ring(rng):
@@ -99,10 +99,16 @@ def _splash(rng):
         if 0 <= y0 and 0 <= x0 and y0 + drop_size <= size and x0 + drop_size <= size:
             region = mask[y0:y0 + drop_size, x0:x0 + drop_size]
             np.maximum(region, drop, out=region)
-    # dried liquid is darker at its edge (the coffee-ring effect)
-    edge = np.clip(mask - _blur(mask, 6), 0, 1)
-    alpha = 0.55 * mask + 1.6 * edge
-    return np.clip(alpha, 0, 1) * rng.uniform(0.45, 0.8), rng.choice(COFFEE)
+    # soaked in, not painted on: the outline frays along the fibres, the coffee
+    # pooled thicker in places, and a faint wicked halo spreads past the edge
+    fine = _blur(np.random.default_rng(rng.randint(0, 2**31)).uniform(0, 1, (size, size)), 1.0)
+    mask = _smoothstep(_blur(mask, 2.5) + 0.35 * (fine - 0.5), 0.3, 0.7)
+    pool = np.clip(0.5 + 0.6 * smooth_noise((size, size), 3, rng), 0, 1)
+    edge = np.clip(mask - _blur(mask, 6), 0, 1)                    # dried liquid is darker at its edge
+    halo = np.clip(_blur(mask, 14) - mask, 0, 1)
+    alpha = mask * (0.2 + 0.5 * pool) + 1.2 * edge + 0.35 * halo
+    alpha *= 0.8 + 0.4 * fine                                      # the paper's grain shows through
+    return np.clip(alpha, 0, 1) * rng.uniform(0.5, 0.85), rng.choice(COFFEE)
 
 
 def _water(rng):
@@ -113,7 +119,7 @@ def _water(rng):
     # the fill must stay visibly darker than the paper, or the patch reads as bleached
     fill = 0.14 * mask * (0.7 + 0.3 * smooth_noise((size, size), 5, rng))
     alpha = fill + 1.0 * edge
-    return np.clip(alpha, 0, 1) * rng.uniform(0.4, 0.65), (175, 145, 95)
+    return np.clip(alpha, 0, 1) * rng.uniform(0.4, 0.65), (185, 155, 95)
 
 
 def _fingerprint(rng):
@@ -190,29 +196,36 @@ def _upsample(a):
     return np.asarray(Image.fromarray(a.astype(np.float32), "F").resize((W, H), Image.Resampling.BILINEAR))
 
 
-def crease_count(rng, level):
-    return {"light": rng.randint(3, 7), "crumpled": rng.randint(10, 24)}[level]
+def crease_strengths(rng, level):
+    """Height of each crease: most are faint, a few are pressed hard."""
+    n = {"light": rng.randint(3, 6), "crumpled": rng.randint(8, 15)}[level]
+    return [round(1.0 + 6.0 * rng.random() ** 2.5, 3) for _ in range(n)]
 
 
-def wrinkle_field(rng, level, creases=None):
+def wrinkle_field(rng, level, strengths=None):
     """(height, dx, dy) over the page. Height is in rough pixel units: creases are
-    sharp ridges and valleys along bent lines, bumps a slow swell under them.
+    ridges and valleys along bent lines, bumps a slow swell under them.
     dx, dy is how far each point appears to move once the sheet is no longer flat."""
     h2, w2 = H // 2, W // 2                       # built at half size, then upsampled
     yy, xx = np.mgrid[0:h2, 0:w2].astype(np.float32)
-    n = creases or crease_count(rng, level)
+    strengths = strengths or crease_strengths(rng, level)
     height = np.zeros((h2, w2), np.float32)
     bend = smooth_noise((h2, w2), 3, rng)
-    for _ in range(n):
+    span = int(math.hypot(w2, h2)) * 2 + 2
+    for amp in strengths:
         px, py, t = rng.uniform(0, w2), rng.uniform(0, h2), rng.uniform(0, math.pi)
         nx, ny = -math.sin(t), math.cos(t)
         across = (xx - px) * nx + (yy - py) * ny + rng.uniform(10, 40) * bend
         along = (xx - px) * ny - (yy - py) * nx
-        length = rng.uniform(0.2, 0.8) * max(w2, h2)
-        reach = _smoothstep(length / 2 - np.abs(along), 0, length * 0.25)     # creases die out at the ends
-        width = rng.uniform(6, 25)
-        height += rng.choice([-1, 1]) * rng.uniform(1.5, 4) * reach * np.exp(-np.abs(across) / width)
-    swell = {"light": 4, "crumpled": 10}[level]
+        length = rng.uniform(0.15, 0.7) * max(w2, h2)
+        reach = _smoothstep(length / 2 - np.abs(along), 0, length * rng.uniform(0.15, 0.4))
+        # pressed harder in some stretches than others, sometimes broken off
+        press = np.clip(0.5 + 0.7 * _wave(span, rng.randint(4, 10), rng), 0, 1)
+        reach = reach * press[np.clip((along + span / 2).astype(int), 0, span - 1)]
+        width = rng.uniform(5, 22)
+        profile = np.exp(-np.abs(across) / width) if rng.random() < 0.6 else np.exp(-(across / (1.5 * width)) ** 2)
+        height += rng.choice([-1, 1]) * amp * reach * profile
+    swell = {"light": 4, "crumpled": 7}[level]
     height += swell * smooth_noise((h2, w2), 2, rng)
     height = _upsample(height)
     # the camera sees raised paper shifted a little away from the lens axis
@@ -227,8 +240,8 @@ def add_wrinkles(page, rng, level=None):
     level = level or rng.choices(list(WRINKLE_LEVELS), weights=list(WRINKLE_LEVELS.values()))[0]
     if level == "flat":
         return page, {"level": "flat", "creases": 0}
-    creases = crease_count(rng, level)
-    height, dx, dy = wrinkle_field(rng, level, creases)
+    strengths = crease_strengths(rng, level)
+    height, dx, dy = wrinkle_field(rng, level, strengths)
     gy, gx = np.gradient(height)
     light = rng.uniform(0, 2 * math.pi)
     shade = 1 + 0.6 * (gx * math.cos(light) + gy * math.sin(light))
@@ -238,7 +251,7 @@ def add_wrinkles(page, rng, level=None):
     coords = [yy - dy, xx - dx]
     out = np.stack([map_coordinates(arr[..., c], coords, order=1, mode="nearest") for c in range(4)], -1)
     out[..., :3] *= shade[..., None]
-    return Image.fromarray(out.clip(0, 255).astype(np.uint8), "RGBA"), {"level": level, "creases": creases}
+    return Image.fromarray(out.clip(0, 255).astype(np.uint8), "RGBA"), {"level": level, "creases": len(strengths)}
 
 
 # ---------------------------------------------------------------- edges
@@ -326,10 +339,11 @@ def _missing_corner(arr, rng, boxes, corner):
 
 def _dog_ear(arr, rng, boxes, corner, tint):
     """The corner folded over onto the front: the corner itself is gone, and the
-    triangle beyond the fold shows the plain back of the sheet."""
-    a = rng.uniform(70, 170)
+    flap beyond the fold shows the plain back of the sheet. The fold line bows,
+    the flap curls up off the page, and its lifted tip casts a shadow."""
+    a = rng.uniform(80, 180)
     b = a * rng.uniform(0.8, 1.25)
-    size = int(max(a, b) + 25)
+    size = int(max(a, b) + 45)
     if not _clear(boxes, *_corner_box(corner, size, size)):
         return False
     view = _corner_view(arr, corner)
@@ -338,17 +352,32 @@ def _dog_ear(arr, rng, boxes, corner, tint):
     nx, ny = 1 / a, 1 / b
     norm = math.hypot(nx, ny)
     nx, ny = nx / norm, ny / norm
-    side = (xx - a) * nx + yy * ny                        # < 0: the corner that was folded away
-    rx, ry = xx - 2 * side * nx, yy - 2 * side * ny       # where each pixel would come from
-    flap = (side > 0) & (rx >= 0) & (ry >= 0) & (rx / a + ry / b < 1)
-    flap = _blur(flap.astype(np.float32), 0.7)
-    gone = _smoothstep(-side, -0.7, 0.7)
-    # shadow cast by the flap onto the page next to it
-    shadow = np.clip(_blur(flap, 5) - flap, 0, 1)
-    back = np.array(tint, np.float32) * rng.uniform(0.9, 0.97)
-    shade = 1 + 0.06 * np.clip(side / 30, 0, 1)           # the flap catches more light away from the fold
-    region[..., :3] *= (1 - 0.35 * shadow)[..., None]
-    region[..., :3] = region[..., :3] * (1 - flap[..., None]) + (back * shade[..., None]) * flap[..., None]
+    side = (xx - a) * nx + yy * ny                        # signed distance to the straight fold line
+    along = (xx - a) * ny - yy * nx                       # position along it
+    half = math.hypot(a, b) / 2
+    t = (along + half) / (2 * half)                       # 0..1 from one end of the fold to the other
+    bow = rng.uniform(-0.08, 0.12) * half
+    curve = bow * 4 * t * (1 - t) + rng.uniform(1, 3) * _wave(size * 2, 4, rng)[np.clip((along + size).astype(int), 0, size * 2 - 1)]
+    off = side - curve                                    # distance to the bent fold
+    rx, ry = xx - 2 * off * nx, yy - 2 * off * ny         # where each flap pixel was before folding
+    flap = (off > 0) & (rx >= 0) & (ry >= 0) & (rx / a + ry / b < 1)
+    flap = _blur(flap.astype(np.float32), 0.6)
+    gone = _smoothstep(-off, -0.7, 0.7)
+    # the flap curls up away from the fold: its tip stands off the page and throws a
+    # shadow further out the higher it is
+    lift = np.clip(off / rng.uniform(40, 90), 0, 1) * flap
+    shadow = np.zeros_like(flap)
+    for k in range(1, 9):
+        d = k * rng.uniform(1.2, 1.8)
+        shifted = np.roll(np.roll(lift * (lift > 0.1 * k / 8), int(d * nx), axis=1), int(d * ny), axis=0)
+        shadow = np.maximum(shadow, shifted * (1 - k / 10))
+    shadow = _blur(shadow, 4) * (1 - flap)
+    shadow = np.maximum(shadow, 0.6 * np.clip(_blur(flap, 2.5) - flap, 0, 1))   # contact shadow at the fold
+    back = np.array(tint, np.float32) * rng.uniform(0.9, 0.96)
+    # lit unevenly: darker in the curl near the fold, brighter on the raised tip
+    flap_shade = (0.86 + 0.16 * np.clip(off / 60, 0, 1)) * (1 + 0.02 * smooth_noise((size, size), 3, rng))
+    region[..., :3] *= (1 - 0.45 * np.clip(shadow, 0, 1))[..., None]
+    region[..., :3] = region[..., :3] * (1 - flap[..., None]) + (back * flap_shade[..., None]) * flap[..., None]
     region[..., 3] = np.maximum(region[..., 3] * (1 - gone), 255 * flap)
     return True
 
@@ -478,3 +507,71 @@ def bleed_ink(ink, rng, amount=None):
     arr[..., :3] = np.where(fresh, colour, arr[..., :3])
     arr[..., 3] = grown * 255
     return Image.fromarray(arr.clip(0, 255).astype(np.uint8), "RGBA"), amount
+
+
+# ---------------------------------------------------------------- folds
+
+def _wave(n, cells, rng):
+    """Smooth 1-d noise of length n in about [-1, 1], with `cells` random knots along it."""
+    knots = np.random.default_rng(rng.randint(0, 2**31)).uniform(-1, 1, (1, cells + 1)).astype(np.float32)
+    return np.asarray(Image.fromarray(knots, "F").resize((n, 1), Image.Resampling.BICUBIC))[0]
+
+
+def fold_field(rng, h, w, c):
+    """(shade, dy) for one fold running across an h x w sheet near row c.
+    The crease wanders and tilts a little, is sharp in places and fades out in
+    others, and the paper either side stays slightly raised, so the writing
+    over it shifts by a pixel or two."""
+    xs = np.arange(w, dtype=np.float32)
+    path = c + rng.uniform(-0.015, 0.015) * (xs - w / 2) + rng.uniform(3, 8) * _wave(w, 4, rng) \
+        + rng.uniform(0.8, 2) * _wave(w, 15, rng) + 0.8 * _wave(w, 40, rng)
+    # strength along the crease: pressed hard in places, barely there in others
+    strength = np.clip(0.55 + 0.45 * _wave(w, 6, rng) + 0.25 * _wave(w, 30, rng), 0.05, 1)
+    width = rng.uniform(1.4, 2.6) * (0.7 + 0.3 * (1 + _wave(w, 8, rng)))
+    ys = np.arange(h, dtype=np.float32)[:, None]
+    dist = ys - path[None, :]
+    side = rng.choice([-1, 1])
+    s = strength[None, :]
+    shade = np.ones((h, w), np.float32)
+    shade *= 1 - rng.uniform(0.02, 0.06) * np.exp(-np.maximum(side * dist, 0) / rng.uniform(80, 200))
+    shade *= 1 - rng.uniform(0.1, 0.22) * s * np.exp(-(dist / width[None, :]) ** 2)
+    shade *= 1 + rng.uniform(0.03, 0.08) * s * np.exp(-((dist + side * 3.5) / 3.0) ** 2)
+    # the paper next to a fold never lies quite flat again: a faint, uneven bulge
+    shade *= 1 - 0.03 * s * np.tanh(dist / 25) * side * (0.5 + 0.5 * _wave(w, 5, rng))[None, :]
+    # the two panels meet the light at different angles; the step between them follows
+    # the bent crease and is stronger in some places than others
+    step = rng.uniform(-0.05, 0.05) * (1 + 0.6 * _wave(w, 3, rng))[None, :]
+    shade *= 1 + step * _smoothstep(dist, -9, 9)
+    # fibres crack where the fold was pressed hardest: a broken, lighter seam
+    r = np.random.default_rng(rng.randint(0, 2**31))
+    cracks = (r.random((h, w)) > 0.8) * np.exp(-(dist / 1.3) ** 2) * (s > 0.6)
+    shade *= 1 + 0.07 * _blur(cracks.astype(np.float32), 0.6)
+    dy = np.clip(1.6 * s * np.tanh(dist / 18) * np.exp(-np.abs(dist) / 120), -2, 2)
+    return shade, dy.astype(np.float32)
+
+
+def add_folds(page, rng):
+    """Letter folded in thirds (and sometimes in half across): uneven creases,
+    each panel at its own angle to the light, the writing bent a little at the folds.
+    Nothing here runs along a straight row: every step in brightness follows a crease."""
+    folds_h = [] if rng.random() < 0.25 else [H / 3 + rng.gauss(0, 15), 2 * H / 3 + rng.gauss(0, 15)]
+    folds_v = [W / 2 + rng.gauss(0, 20)] if rng.random() < 0.3 else []
+    shade = np.ones((H, W), np.float32)
+    dy = np.zeros((H, W), np.float32)
+    dx = np.zeros((H, W), np.float32)
+    for c in folds_h:
+        s, d = fold_field(rng, H, W, c)
+        shade *= s
+        dy += d
+    for c in folds_v:
+        s, d = fold_field(rng, W, H, c)
+        shade *= s.T
+        dx += d.T
+    arr = np.asarray(page, np.float32)
+    if folds_h or folds_v:
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        arr = np.stack([map_coordinates(arr[..., k], [yy - dy, xx - dx], order=1, mode="nearest")
+                        for k in range(4)], -1)
+    arr[..., :3] *= shade[..., None]
+    folds = {"horizontal": len(folds_h), "vertical": len(folds_v)}
+    return Image.fromarray(arr.clip(0, 255).astype(np.uint8), "RGBA"), folds_h, folds

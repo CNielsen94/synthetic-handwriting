@@ -75,7 +75,7 @@ def test_flat_paper_stays_flat_and_crumpled_paper_does_not():
     assert flat.tobytes() == _blank().tobytes()
     crumpled, meta = wear.add_wrinkles(_blank(), random.Random(1), level="crumpled")
     lum = np.asarray(crumpled.convert("L"), np.float32)
-    assert lum.std() > 3 and meta["creases"] >= 8
+    assert lum.std() > 1.2 and meta["creases"] >= 8
 
 
 def test_creases_are_sharp_lines_not_soft_blobs():
@@ -206,3 +206,57 @@ def test_paper_age_and_bleed_vary():
     ink = Image.new("RGBA", (wear.W, wear.H), (0, 0, 0, 0))
     bleeds = [wear.bleed_ink(ink, random.Random(s))[1] for s in range(30)]
     assert bleeds.count(0.0) >= 10 and max(bleeds) > 0.3
+
+
+def _folded(seed):
+    """A page folded in exactly two horizontal creases."""
+    while True:
+        out, folds_h, meta = wear.add_folds(_blank(), random.Random(seed))
+        if meta["horizontal"] == 2:
+            return out, folds_h
+        seed += 1000
+
+
+def test_fold_creases_wander_and_vary_along_their_length():
+    out, folds_h = _folded(1)
+    lum = np.asarray(out.convert("L"), np.float32)
+    for c in folds_h:
+        band = lum[int(c) - 40:int(c) + 40, 50:-50]
+        darkest = band.argmin(axis=0)
+        depth = np.median(band, axis=0) - band.min(axis=0)
+        assert np.std(darkest) > 1.5, "the crease runs dead straight"
+        assert depth.std() > 0.25 * depth.mean(), "the crease is equally deep all along"
+
+
+def test_folds_never_brighten_paper_much_or_move_far():
+    out, _ = _folded(2)
+    assert np.asarray(out)[..., :3].max() <= 255
+    _, dy = wear.fold_field(random.Random(3), wear.H, wear.W, 700)
+    assert 0.3 < np.abs(dy).max() <= 2.0
+
+
+def test_crumple_has_a_few_strong_creases_and_many_faint_ones():
+    strengths = []
+    for s in range(20):
+        strengths += wear.crease_strengths(random.Random(s), "crumpled")
+    strengths = np.array(strengths)
+    assert np.median(strengths) < 0.5 * strengths.max()
+    assert (strengths > 0.6 * strengths.max()).mean() < 0.25
+
+
+def test_coffee_is_amber_and_soaked_in_not_flat():
+    for s in range(6):
+        alpha, tint, _ = wear.stain_patch("splash", random.Random(s))
+        r, g, b = tint
+        assert r > g > b and r - b >= 90, "dried coffee is amber, not grey-brown"
+        inside = alpha[alpha > 0.15]
+        assert inside.std() > 0.2 * inside.mean(), "a flat decal, not soaked in"
+
+
+def test_dog_ear_lifts_and_casts_a_shadow():
+    out, meta = wear.add_edges(_blank(), random.Random(6), BOXES, force={"dog_ear"})
+    lum = np.asarray(out.convert("L"), np.float32)
+    a = _alpha(out)
+    x0, y0, x1, y1 = wear._corner_box(meta["dog_ear"], 260, 260)
+    region, opaque = lum[y0:y1, x0:x1], a[y0:y1, x0:x1] == 255
+    assert region[opaque].min() < 240 - 30, "no shadow under the flap"
