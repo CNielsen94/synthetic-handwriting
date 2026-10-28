@@ -4,7 +4,7 @@
 
 Input, one JSON object per line:
     {"id": "dk-0001",            optional; defaults to the line number
-     "text": "Dear Santa, ...",   required; markup as in synthetic_handwriting.markup
+     "text": "Dear Grandma, ...",   required; markup as in synthetic_handwriting.markup
      "language": "en",            optional, copied to the label
      ...anything else...}         copied to the label under "labels"
 

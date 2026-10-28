@@ -4,30 +4,32 @@ Turns text into phone photos of handwritten pages, in 16+ languages, each
 with exact ground truth: the transcription, crossed-out words, misspellings,
 any structured fields you supply, line boxes, and every render setting.
 Handwriting comes from a simulated pen redrawing font skeletons, so the
-number of distinct hands is effectively unlimited.
+number of distinct hands is effectively unlimited, from a careful adult to a
+very young child.
 
-The worked example throughout is children's letters to Santa: an LLM writes
-the letters from sampled child profiles (name, family, pet, wish list), and
-the result is a dataset where the content has to be read back out of the
-images.
+Any text source works: notes, forms, diaries, exam answers, letters. The repo
+ships one complete worked example, children's letters to Santa, in
+[`synthetic_handwriting/examples/santa`](#worked-example-letters-to-santa),
+which shows how to generate varied text with an LLM and keep its facts as
+ground truth.
 
 ```
-LLM ──> letters.jsonl ──> synthetic_handwriting.batch ──> images/*.jpg + labels/*.json
-        (text + markup)                                   (photo)        (ground truth)
+text source ──> pages.jsonl ──> synthetic_handwriting.batch ──> images/*.jpg + labels/*.json
+                (text + markup)                                 (photo)        (ground truth)
                                         └── --lines ──> line crops + lines.jsonl
 ```
 
 ## Examples
 
-Letters in Danish, Japanese, Korean, Spanish, English and French, each a
-different hand, paper, pen and phone photo:
+Pages in Danish, Japanese, Korean, Spanish, English and French, each a
+different hand, paper, pen and phone photo (text from the worked example):
 
-![Eight rendered letters](docs/images/examples.jpg)
+![Eight rendered pages](docs/images/examples.jpg)
 
 A close-up: the pen's pressure fades along each letter, words are crossed
 out, and the sheet carries folds, a coffee ring and uneven light.
 
-![Close-up of one letter](docs/images/closeup.jpg)
+![Close-up of one page](docs/images/closeup.jpg)
 
 The simulated pen: the same text in six writers, from adult (top) to very
 young (bottom), in Latin, Arabic, Chinese and Devanagari script.
@@ -43,136 +45,24 @@ Line crops cut from the photos (`--lines`), each with its exact label:
 ```bash
 uv sync
 uv run python -m synthetic_handwriting.fonts fetch          # 48 OFL/Apache fonts, ~46 MB, into fonts/
-uv run python -m synthetic_handwriting.batch examples/letters.jsonl out/demo --variants 2
+uv run python -m synthetic_handwriting.batch examples/santa_letters.jsonl out/demo --variants 2
 uv run pytest
 ```
 
-`examples/letters.jsonl` has hand-written letters in 18 languages to try without an LLM.
-
-## Plugging in an LLM
-
-`synthetic_handwriting.generate` talks to any OpenAI-compatible chat endpoint and
-writes the JSONL the renderer reads. It uses only the standard library.
-
-```bash
-# local Ollama (default --base-url http://localhost:11434/v1)
-ollama pull qwen3:4b-instruct
-uv run python -m synthetic_handwriting.generate --n 500 --out letters.jsonl --model qwen3:4b-instruct
-
-# any other OpenAI-compatible server or hosted API
-uv run python -m synthetic_handwriting.generate --n 500 --out letters.jsonl \
-    --base-url https://api.example.com/v1 --api-key $KEY --model some-model \
-    --languages en:0.7,da:0.1,de:0.1,zh:0.1
-
-uv run python -m synthetic_handwriting.batch letters.jsonl out/run1 --variants 2
-```
-
-Free models on OpenRouter work too (IDs ending in `:free`). They are capped
-at 20 requests per minute and 50 per day, or 1,000 per day once an account
-has bought at least $10 of credits
-([limits](https://openrouter.ai/docs/api-reference/limits), checked 2026-10-27):
-
-```bash
-export OPENROUTER_API_KEY=...        # in your shell, not in the repo
-uv run python -m synthetic_handwriting.generate --profiles profiles.jsonl --out letters.jsonl \
-    --base-url https://openrouter.ai/api/v1 --model nvidia/nemotron-3.5-super-vl:free --rpm 15 --workers 20
-```
-
-Free reasoning models are slow (Nemotron 3.5 Super took about 85 s per
-letter on 2026-10-27), so `--workers` keeps several letters in flight; the
-`--rpm` pacing is shared between them. With 20 workers at 15 per minute,
-1,000 letters take a little over an hour. Free models are often overloaded
-upstream (that day both free Gemma 4 models answered every request with a
-429): a few one-letter runs with `--n 2` show quickly which models work.
-
-With `--rpm` the generator paces its requests; on a 429 it waits as long as
-the rate-limit headers say, and when the daily cap is reached it stops and
-tells you to rerun the same command later, which resumes where it stopped.
-Models that reject JSON mode are asked without it. Which models are free
-changes often: `curl -s https://openrouter.ai/api/v1/models` lists them.
-
-What it does per letter:
-
-- takes a child profile (below) and asks for the letter as one JSON object
-  (see the system prompt in `synthetic_handwriting/generate.py`)
-- validates it (JSON shape, balanced markup, the child's name signed, one
-  written wish per profile wish, at least 70% of the letter in the
-  language's script) and retries up to `--retries` times
-- writes the record with `child` and `wishes` taken from the profile, so they
-  are ground truth; the LLM's own phrasing of the wishes is in `wishes_written`
-- appends to `--out`; rerunning the same command resumes where it stopped
-
-To use your own generator instead, write JSONL in the format below.
-
-### Without an API key: Claude Code sub-agents
-
-`synthetic_handwriting.jobqueue` splits profiles into small jobs (one letter each by
-default), so a small model never juggles many different letters at once. A
-Claude Code session acts as the orchestrator and runs a few Haiku sub-agents
-at a time, each writing only its job's reply file:
-
-```bash
-uv run python -m synthetic_handwriting.jobqueue prepare --profiles profiles.jsonl --dir run1   # [--per-job 1]
-uv run python -m synthetic_handwriting.jobqueue pending --dir run1          # jobs still to do
-uv run python -m synthetic_handwriting.jobqueue agent-prompt --dir run1 --job job_0003   # text for one sub-agent
-uv run python -m synthetic_handwriting.jobqueue collect --dir run1 --out letters.jsonl
-```
-
-Loop until `pending` is empty: dispatch one sub-agent per pending job with
-the `agent-prompt` text (e.g. four at a time), then `collect`, which
-validates every reply with the same checks as `generate` and appends the
-valid letters. A rejected reply stays pending, and its job file gets the
-validation problems as feedback for the next attempt. About 16k sub-agent
-tokens and 20-30 s per letter with Haiku.
-
-## Profiles and diversity
-
-Small models collapse onto the same names, gifts and pets. So everything
-concrete is drawn before the LLM sees anything, and the LLM only writes the
-letter around it:
-
-```bash
-uv run python -m synthetic_handwriting.profiles --n 5000 --out profiles.jsonl --languages en:0.7,da:0.1,ar:0.1,zh:0.1
-uv run python -m synthetic_handwriting.diversity profiles.jsonl           # per-field spread, duplicates
-uv run python -m synthetic_handwriting.generate --profiles profiles.jsonl --out letters.jsonl --model ...
-uv run python -m synthetic_handwriting.diversity letters.jsonl --text      # also the LLM's own choices
-```
-
-A profile holds: language, age 4 to 12, gender and name; 0 to 4 siblings (a
-fifth are only children; each older/younger/baby/twin, with an age and a
-name from the same country); a pet for 45% of children (species weighted, a
-pet name or a human name); where the child lives; 1 to 8 wishes drawn from
-the gift catalogue by age (at most two per category, some asked for by
-brand); personality, topic, layout, writing quirks and extras; misspelling
-and crossing-out counts; and a word target scaled by age (characters for
-Chinese and Japanese). Profile i depends only on (seed, i).
-
-Data in `synthetic_handwriting/data/`:
-
-- `names.csv`: given names per language from Wikidata (CC0), weighted by how
-  many people born from 1985 on carry the name in that language's countries,
-  with gender from the name item. Rebuild with `scripts/fetch_names.py`
-  (about 45 minutes). Names held by one person are dropped where enough
-  others remain.
-- `names_curated.csv`: Chinese, Thai and Vietnamese children's names and
-  nicknames, compiled with an LLM (source `curated-llm`, not checked by a
-  speaker), because Wikidata hardly models given names in these languages.
-  It replaces the Wikidata names for those languages.
-- `gifts.csv`: 390 hand-built wish items with category, age range, kind
-  (material, for others, non-material, magical), weight and optional brand.
-  No open dataset of children's wishes was found, so it is curated, not sourced.
+`examples/santa_letters.jsonl` has ready-written pages in 18 languages, so
+you can render something before writing any text of your own.
 
 ## Input format
 
 One JSON object per line:
 
 ```json
-{"id": "en-0001", "language": "en", "text": "Dear Santa,\n...", "child": {"name": "Emma", "age": 7}, "wishes": ["bike"]}
+{"id": "note-0001", "language": "en", "text": "Shopping:\n- milk\n- {bred|bread}", "writer": {"name": "Ana", "age": 34}}
 ```
 
 `text` is required. `id` defaults to the line number. Every field other than
 `id`, `text` and `language` is copied unchanged into the label under `labels`,
-so the generator decides what structured ground truth exists.
+so the text source decides what structured ground truth exists.
 
 Markup inside `text`:
 
@@ -187,22 +77,21 @@ Markup inside `text`:
 - `images/<id>_<variant>.jpg`: 1500x2000 phone photo
 - `labels/<id>_<variant>.json`: `transcription`, `transcription_with_deletions`,
   `intended_text`, `spelling_errors`, `labels` (your fields), and `render`
-  (seed, font, paper, pen, writer profile, mirrored letters, stains, folds,
-  camera settings, page corners in the photo)
+  (seed, font, paper, pen, the writer's hand, mirrored letters, stains,
+  edges, texture, wrinkles, folds, camera settings, page corners in the photo)
 - `manifest.jsonl`: one row per render, including failures and their reason
 
 `--lines DIR` also cuts every line out twice (from the flat page and from the
 photo, straightened), 64 px high, with its visible text in `DIR/lines.jsonl`;
 lines made only of crossed-out words are not exported. Resumable like the rest.
 
-`--variants N` renders each letter N times with different hand, paper and
+`--variants N` renders each page N times with different hand, paper and
 camera. Renders are deterministic in `(--seed, id, variant)`; finished renders
 are skipped on a rerun, so an interrupted batch resumes with the same command.
-About 10,000 renders per hour on a 12-core laptop.
 
 ## What makes it look real
 
-Each letter gets one child's hand (messiness, slant, letter width, pen
+Each page gets one writer's hand (messiness, slant, letter width, pen
 pressure, spacing, how often letters are mirrored), and every character is
 deformed separately within it, so no two copies of a letter match. Writing
 gets messier down the page. Then: lined, squared or plain paper with fibres
@@ -211,8 +100,8 @@ pencil, which may bleed into cheap paper; coffee rings, splashes, water
 marks, fingerprints and eraser smears, all built from noise so none comes
 out round; a spiral-torn edge, punched holes, a torn-off or dog-eared corner,
 small rips (all kept clear of the writing); crumpling that the writing bends
-with; fold creases; and a phone photo with perspective, a curling sheet,
-shadows, uneven light, white balance, noise and JPEG compression.
+with; uneven fold creases; and a phone photo with perspective, a curling
+sheet, shadows, uneven light, white balance, noise and JPEG compression.
 
 ![Before and after the paper wear layer](docs/images/realism_before_after.jpg)
 
@@ -235,27 +124,158 @@ right to left, with embedded Latin words and numbers in bidi order.
 | Bengali, Tamil, Gujarati, Telugu | Atma, Kavivanar, Farsan, Gidugu/Gurajada/Mallanna |
 | Kannada, Gurmukhi, Malayalam, Georgian, Armenian, Ethiopic | one plain (not handwriting) font each; `render.font_is_handwriting` is false |
 
-A letter is written in one font. If that font lacks a few characters (up to
+A page is written in one font. If that font lacks a few characters (up to
 three, e.g. a traditional Chinese character in a simplified-Chinese font, or
 a middle dot), those are drawn from the best font that has them, and
 `render.fallback_fonts` records which. A character no font has (emoji, for
 instance) fails the render, with the missing characters in the manifest.
 
+## Worked example: letters to Santa
+
+`synthetic_handwriting/examples/santa` builds a dataset of children's
+letters to Santa, where the content (who wrote it, what they asked for) has
+to be read back out of the photos. It is a template for any text source that
+needs varied content and checkable facts.
+
+### Writer profiles and diversity
+
+Small models collapse onto the same names, gifts and pets. So everything
+concrete is drawn into a writer profile before the LLM sees anything, and
+the LLM only writes the letter around it:
+
+```bash
+uv run python -m synthetic_handwriting.examples.santa.profiles --n 5000 --out profiles.jsonl --languages en:0.7,da:0.1,ar:0.1,zh:0.1
+uv run python -m synthetic_handwriting.examples.santa.diversity profiles.jsonl           # per-field spread, duplicates
+uv run python -m synthetic_handwriting.examples.santa.generate --profiles profiles.jsonl --out letters.jsonl --model ...
+uv run python -m synthetic_handwriting.examples.santa.diversity letters.jsonl --text      # also the LLM's own choices
+```
+
+A profile holds: language, age 4 to 12, gender and name; 0 to 4 siblings (a
+fifth have none; each older/younger/baby/twin, with an age and a name from
+the same country); a pet for 45% of writers (species weighted, a pet name
+or a human name); home situation; 1 to 8 wishes drawn from the gift
+catalogue by age (at most two per category, some asked for by brand);
+personality, topic, layout, writing quirks and extras; misspelling and
+crossing-out counts; and a word target scaled by age (characters for Chinese
+and Japanese). Profile i depends only on (seed, i).
+
+Data in `synthetic_handwriting/examples/santa/data/`:
+
+- `names.csv`: given names per language from Wikidata (CC0), weighted by how
+  many people born from 1985 on carry the name in that language's countries,
+  with gender from the name item. Rebuild with `scripts/fetch_names.py`
+  (about 45 minutes). Names held by one person are dropped where enough
+  others remain.
+- `names_curated.csv`: Chinese, Thai and Vietnamese children's names and
+  nicknames, compiled with an LLM (source `curated-llm`, not checked by a
+  speaker), because Wikidata hardly models given names in these languages.
+  It replaces the Wikidata names for those languages.
+- `gifts.csv`: 390 hand-built wish items with category, age range, kind
+  (material, for others, non-material, magical), weight and optional brand.
+  No open dataset of children's wishes was found, so it is curated, not sourced.
+
+### Plugging in an LLM
+
+`generate` talks to any OpenAI-compatible chat endpoint and writes the JSONL
+the renderer reads. It uses only the standard library.
+
+```bash
+# local Ollama (default --base-url http://localhost:11434/v1)
+ollama pull qwen3:4b-instruct
+uv run python -m synthetic_handwriting.examples.santa.generate --n 500 --out letters.jsonl --model qwen3:4b-instruct
+
+# any other OpenAI-compatible server or hosted API
+uv run python -m synthetic_handwriting.examples.santa.generate --n 500 --out letters.jsonl \
+    --base-url https://api.example.com/v1 --api-key $KEY --model some-model \
+    --languages en:0.7,da:0.1,de:0.1,zh:0.1
+
+uv run python -m synthetic_handwriting.batch letters.jsonl out/run1 --variants 2
+```
+
+Free models on OpenRouter work too (IDs ending in `:free`). They are capped
+at 20 requests per minute and 50 per day, or 1,000 per day once an account
+has bought at least $10 of credits
+([limits](https://openrouter.ai/docs/api-reference/limits), checked 2026-10-27):
+
+```bash
+export OPENROUTER_API_KEY=...        # in your shell, not in the repo
+uv run python -m synthetic_handwriting.examples.santa.generate --profiles profiles.jsonl --out letters.jsonl \
+    --base-url https://openrouter.ai/api/v1 --model nvidia/nemotron-3.5-super-vl:free --rpm 15 --workers 20
+```
+
+Free reasoning models are slow (Nemotron 3.5 Super took about 85 s per
+letter on 2026-10-27), so `--workers` keeps several letters in flight; the
+`--rpm` pacing is shared between them. With 20 workers at 15 per minute,
+1,000 letters take a little over an hour. Free models are often overloaded
+upstream (that day both free Gemma 4 models answered every request with a
+429): a few one-letter runs with `--n 2` show quickly which models work.
+
+With `--rpm` the generator paces its requests; on a 429 it waits as long as
+the rate-limit headers say, and when the daily cap is reached it stops and
+tells you to rerun the same command later, which resumes where it stopped.
+Models that reject JSON mode are asked without it. Which models are free
+changes often: `curl -s https://openrouter.ai/api/v1/models` lists them.
+
+What it does per letter:
+
+- takes a writer profile and asks for the letter as one JSON object
+  (see the system prompt in `synthetic_handwriting/examples/santa/generate.py`)
+- validates it (JSON shape, balanced markup, the writer's name signed, one
+  written wish per profile wish, at least 70% of the letter in the
+  language's script) and retries up to `--retries` times
+- writes the record with `writer` and `wishes` taken from the profile, so they
+  are ground truth; the LLM's own phrasing of the wishes is in `wishes_written`
+- appends to `--out`; rerunning the same command resumes where it stopped
+
+### Without an API key: Claude Code sub-agents
+
+`jobqueue` splits profiles into small jobs (one letter each by default), so
+a small model never juggles many different letters at once. A Claude Code
+session acts as the orchestrator and runs a few Haiku sub-agents at a time,
+each writing only its job's reply file:
+
+```bash
+uv run python -m synthetic_handwriting.examples.santa.jobqueue prepare --profiles profiles.jsonl --dir run1   # [--per-job 1]
+uv run python -m synthetic_handwriting.examples.santa.jobqueue pending --dir run1          # jobs still to do
+uv run python -m synthetic_handwriting.examples.santa.jobqueue agent-prompt --dir run1 --job job_0003   # text for one sub-agent
+uv run python -m synthetic_handwriting.examples.santa.jobqueue collect --dir run1 --out letters.jsonl
+```
+
+Loop until `pending` is empty: dispatch one sub-agent per pending job with
+the `agent-prompt` text (e.g. four at a time), then `collect`, which
+validates every reply with the same checks as `generate` and appends the
+valid letters. A rejected reply stays pending, and its job file gets the
+validation problems as feedback for the next attempt. About 16k sub-agent
+tokens and 20-30 s per letter with Haiku.
+
+### Difficulty baseline
+
+`evaluate` reads a stratified sample of rendered letters with a vision model
+or Tesseract and scores transcription (character and word error rate), the
+writer's name and the wishes against the ground truth, broken down by
+language, pen, messiness, paper and camera.
+
 ## Layout
 
 ```
 synthetic_handwriting/
-  profiles.py   child profiles: names, siblings, pet, wishes, style
-  diversity.py  how varied a set of profiles or letters is
-  data/         names.csv, names_curated.csv, gifts.csv
-  generate.py   LLM -> JSONL
-  jobqueue.py   the same, through Claude Code sub-agents (no API key)
   batch.py      JSONL -> images + labels (parallel, resumable)
   markup.py     ~~ ~~ and {|} markup, ground-truth texts
-  render.py     paper, stains, folds, phone photo
-  writing.py    the child's hand: row layout (incl. RTL), per-glyph deformation
+  writing.py    the writer's hand: row layout (incl. RTL), per-glyph deformation
+  pen/          the simulated pen: font skeletons, strokes, pressure
+  render.py     paper, phone photo
+  wear.py       stains, edges, texture, wrinkles, folds
+  lines.py      line crops
   shaping.py    harfbuzz + freetype text rendering
   fonts.py      font list, download, script coverage, font choice
+  examples/santa/
+    profiles.py   writer profiles: names, siblings, pet, wishes, style
+    diversity.py  how varied a set of profiles or letters is
+    generate.py   LLM -> JSONL
+    jobqueue.py   the same, through Claude Code sub-agents (no API key)
+    evaluate.py   difficulty baseline with a vision model or Tesseract
+    data/         names.csv, names_curated.csv, gifts.csv
 scripts/
-  fetch_names.py  rebuild data/names.csv from Wikidata
+  fetch_names.py  rebuild the example's names.csv from Wikidata
+  pen_sheet.py    the six-hands figure
 ```

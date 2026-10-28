@@ -24,23 +24,23 @@ def test_crops_have_fixed_height_and_sensible_width():
 @needs_fonts
 def test_lines_with_only_crossed_out_words_are_not_exported(tmp_path):
     src = tmp_path / "in.jsonl"
-    src.write_text(json.dumps({"id": "a", "text": "Dear Santa,\n~~oops all gone~~\nLeo"}))
+    src.write_text(json.dumps({"id": "a", "text": "Dear Grandma,\n~~oops all gone~~\nLeo"}))
     batch.main([str(src), str(tmp_path / "out"), "--fonts", FONTS, "--workers", "1",
                 "--lines", str(tmp_path / "lines")])
     rows = [json.loads(l) for l in (tmp_path / "lines" / "lines.jsonl").read_text().splitlines()]
-    assert [r["text"] for r in rows] == ["Dear Santa,", "Leo"]
+    assert [r["text"] for r in rows] == ["Dear Grandma,", "Leo"]
 
 
 @needs_fonts
 def test_lines_can_be_added_to_an_existing_run_and_survive_a_lost_index(tmp_path):
     src = tmp_path / "in.jsonl"
-    src.write_text(json.dumps({"id": "a", "text": "Dear Santa,\nLeo"}) + "\n" +
-                   json.dumps({"id": "b", "text": "Hi Santa,\nMia"}))
+    src.write_text(json.dumps({"id": "a", "text": "Dear Grandma,\nLeo"}) + "\n" +
+                   json.dumps({"id": "b", "text": "Hi Grandma,\nMia"}))
     out, lines_dir = str(tmp_path / "out"), tmp_path / "lines"
     batch.main([str(src), out, "--fonts", FONTS, "--workers", "1"])                  # first run: no lines
     batch.main([str(src), out, "--fonts", FONTS, "--workers", "1", "--lines", str(lines_dir)])
     texts = sorted(json.loads(l)["text"] for l in (lines_dir / "lines.jsonl").read_text().splitlines())
-    assert texts == ["Dear Santa,", "Hi Santa,", "Leo", "Mia"]
+    assert texts == ["Dear Grandma,", "Hi Grandma,", "Leo", "Mia"]
     (lines_dir / "lines.jsonl").unlink()                                              # index lost
     batch.main([str(src), out, "--fonts", FONTS, "--workers", "1", "--lines", str(lines_dir)])
     again = sorted(json.loads(l)["text"] for l in (lines_dir / "lines.jsonl").read_text().splitlines())
@@ -50,10 +50,10 @@ def test_lines_can_be_added_to_an_existing_run_and_survive_a_lost_index(tmp_path
 @needs_fonts
 def test_batch_exports_two_crops_per_line(tmp_path):
     src = tmp_path / "in.jsonl"
-    src.write_text(json.dumps({"id": "a", "text": "Dear Santa,\nI want a bike.\nLeo"}))
+    src.write_text(json.dumps({"id": "a", "text": "Dear Grandma,\nI want a bike.\nLeo"}))
     batch.main([str(src), str(tmp_path / "out"), "--fonts", FONTS, "--workers", "1",
                 "--lines", str(tmp_path / "lines")])
     rows = [json.loads(l) for l in (tmp_path / "lines" / "lines.jsonl").read_text().splitlines()]
     assert len(rows) >= 3 and all(Path(r["flat"]).exists() and Path(r["photo"]).exists() for r in rows)
-    assert " ".join(r["text"] for r in rows).split() == "Dear Santa, I want a bike. Leo".split()
+    assert " ".join(r["text"] for r in rows).split() == "Dear Grandma, I want a bike. Leo".split()
     assert {r["hand"] for r in rows} <= {"pen", "glyph"}

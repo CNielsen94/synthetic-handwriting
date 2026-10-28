@@ -1,7 +1,7 @@
 import json
 import os
 
-from synthetic_handwriting import jobqueue as queue, profiles
+from synthetic_handwriting.examples.santa import jobqueue as queue, profiles
 
 
 def write_reply(d, job, index, obj):

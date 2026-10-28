@@ -1,4 +1,4 @@
-"""Build synthetic_handwriting/data/names.csv from Wikidata (CC0).
+"""Build synthetic_handwriting/examples/santa/data/names.csv from Wikidata (CC0).
 
     uv run python scripts/fetch_names.py
 
@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from synthetic_handwriting.fonts import char_script  # noqa: E402
 
 ENDPOINT = "https://qlever.dev/api/wikidata"
-OUT = os.path.join(os.path.dirname(__file__), "..", "synthetic_handwriting", "data", "names.csv")
+OUT = os.path.join(os.path.dirname(__file__), "..", "synthetic_handwriting", "examples", "santa", "data", "names.csv")
 BORN_FROM = [1985, 1970, 1950]          # younger generation first; widen if a language is thin
 MIN_NAMES = 150
 

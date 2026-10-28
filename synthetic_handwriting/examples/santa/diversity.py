@@ -1,7 +1,7 @@
 """How varied is a set of profiles or letters?
 
-    python -m synthetic_handwriting.diversity profiles.jsonl
-    python -m synthetic_handwriting.diversity letters.jsonl --text      # also look at the letter texts
+    python -m synthetic_handwriting.examples.santa.diversity profiles.jsonl
+    python -m synthetic_handwriting.examples.santa.diversity letters.jsonl --text      # also look at the letter texts
 
 Per field: distinct values, the most common ones, and the effective number of
 values (exp of the entropy: how many equally common values the spread is worth).
@@ -55,7 +55,7 @@ def profile_of(row):
     itself (name, wishes, mentions) under letter.*; profile files are the profile."""
     if "text" not in row:
         return row
-    chosen = {k: row[k] for k in ("child", "wishes", "mentions") if k in row}
+    chosen = {k: row[k] for k in ("writer", "child", "wishes", "mentions") if k in row}
     return {**row.get("generation", {}).get("profile", {}), "letter": chosen}
 
 

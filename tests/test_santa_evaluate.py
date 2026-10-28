@@ -1,18 +1,24 @@
 import json
 import os
 
-from synthetic_handwriting import evaluate
+from synthetic_handwriting.examples.santa import evaluate
 
 
-def label(lang="en", text="Dear Santa\nI want a bik\nLeo", name="Leo", wishes=("a bik",)):
+def label(lang="en", text="Dear Santa\nI want a bik\nLeo", name="Leo", wishes=("a bik",), key="writer"):
     return {"id": "x", "variant": 0, "language": lang, "transcription": text,
-            "labels": {"child": {"name": name}, "wishes_written": list(wishes)}}
+            "labels": {key: {"name": name}, "wishes_written": list(wishes)}}
 
 
 def test_error_rate_and_perfect_reading():
     assert evaluate.edit_distance("kitten", "sitting") == 3
     s = evaluate.score(label(), {"transcription": "Dear Santa I want a bik Leo", "name": "Leo", "wishes": ["a bik"]})
     assert s["cer"] == 0 and s["wer"] == 0 and s["name_ok"] and s["wish_recall"] == 1
+
+
+def test_labels_from_before_the_writer_rename_still_score():
+    # the 2,000-letter run labels its writer "child"
+    s = evaluate.score(label(key="child"), {"transcription": "Dear Santa I want a bik Leo", "name": "Leo", "wishes": ["a bik"]})
+    assert s["name_ok"]
 
 
 def test_partial_reading():

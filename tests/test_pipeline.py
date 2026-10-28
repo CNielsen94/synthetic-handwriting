@@ -52,7 +52,7 @@ def test_font_choice_prefers_matching_script():
 def test_font_choice_falls_back_to_plain_font_only_when_needed():
     _, script, handwriting = choose_font("მინდა თოჯინა", FONTS, random.Random(0))
     assert script == "georgian" and not handwriting
-    _, _, handwriting = choose_font("Dear Santa", FONTS, random.Random(0))
+    _, _, handwriting = choose_font("Dear Grandma", FONTS, random.Random(0))
     assert handwriting
 
 
@@ -73,10 +73,10 @@ def test_missing_characters_fall_back_to_another_font(tmp_path):
 def test_batch_end_to_end_and_resume(tmp_path):
     src = tmp_path / "in.jsonl"
     records = [
-        {"id": "a", "language": "en", "text": "Dear Santa,\nI want a {bik|bike}.\n~~Tom~~ Tim", "wishes": ["bike"]},
+        {"id": "a", "language": "en", "text": "Dear Grandma,\nI want a {bik|bike}.\n~~Tom~~ Tim", "wishes": ["bike"]},
         {"id": "b", "language": "da", "text": "Kære julemand\nJeg ønsker mig skøjter"},
         {"id": "c", "language": "ar", "text": "عزيزي بابا نويل\nأريد دراجة"},
-        {"id": "bad", "text": "Dear Santa 🎅"},
+        {"id": "bad", "text": "Dear Grandma 🎅"},
         {"id": "empty", "text": "  "},
     ]
     src.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in records))
@@ -86,8 +86,8 @@ def test_batch_end_to_end_and_resume(tmp_path):
     assert counts == {"ok": 6, "skipped": 0, "error": 4}
 
     label = json.loads((out / "labels" / "a_1.json").read_text())
-    assert label["transcription"] == "Dear Santa,\nI want a bik.\nTim"
-    assert label["intended_text"] == "Dear Santa,\nI want a bike.\nTim"
+    assert label["transcription"] == "Dear Grandma,\nI want a bik.\nTim"
+    assert label["intended_text"] == "Dear Grandma,\nI want a bike.\nTim"
     assert label["labels"] == {"wishes": ["bike"]}
     assert label["render"]["seed"] == "t:a:1"
     assert (out / label["image"]).exists()
@@ -103,7 +103,7 @@ def test_batch_end_to_end_and_resume(tmp_path):
 @needs_fonts
 def test_same_seed_same_image(tmp_path):
     src = tmp_path / "in.jsonl"
-    src.write_text(json.dumps({"id": "x", "text": "Dear Santa, a ~~cat~~ dog please"}))
+    src.write_text(json.dumps({"id": "x", "text": "Dear Grandma, a ~~cat~~ dog please"}))
     for d in ("o1", "o2"):
         batch.run(str(src), str(tmp_path / d), FONTS, workers=1, seed="s")
     a = (tmp_path / "o1" / "images" / "x_0.jpg").read_bytes()

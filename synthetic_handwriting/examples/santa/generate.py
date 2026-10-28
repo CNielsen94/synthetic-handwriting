@@ -1,12 +1,12 @@
 """Generate letter records with an LLM behind any OpenAI-compatible endpoint
 (Ollama, vLLM, LM Studio, llama.cpp server, or a hosted API).
 
-    python -m synthetic_handwriting.generate --n 100 --out letters.jsonl --model qwen3:4b-instruct
-    python -m synthetic_handwriting.profiles --n 100 --out profiles.jsonl      # or compile profiles first
-    python -m synthetic_handwriting.generate --profiles profiles.jsonl --out letters.jsonl --model ...
+    python -m synthetic_handwriting.examples.santa.generate --n 100 --out letters.jsonl --model qwen3:4b-instruct
+    python -m synthetic_handwriting.examples.santa.profiles --n 100 --out profiles.jsonl      # or compile profiles first
+    python -m synthetic_handwriting.examples.santa.generate --profiles profiles.jsonl --out letters.jsonl --model ...
     python -m synthetic_handwriting.batch letters.jsonl out/run1
 
-Standard library only. Each letter is written from a child profile
+Standard library only. Each letter is written from a writer profile
 (synthetic_handwriting.profiles) that fixes the name, family, pet and the exact wish
 list, so the LLM only supplies the voice and cannot collapse onto the same
 names and gifts. The profile is the ground truth for those fields. Replies are
@@ -24,8 +24,8 @@ import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 import urllib.request
 
-from .fonts import char_script
-from .markup import parse
+from synthetic_handwriting.fonts import char_script
+from synthetic_handwriting.markup import parse
 from .profiles import parse_languages, profile_for, strip_vowel_marks
 
 # script the letter must be written in; Latin-script languages are checked as "latin"
@@ -178,12 +178,12 @@ def plain(text):
 
 
 def make_record(i, profile, obj, model):
-    """The profile supplies the ground truth for child and wishes; the LLM the text."""
+    """The profile supplies the ground truth for writer and wishes; the LLM the text."""
     return {
         "id": f"{profile['language']}-{i:06d}",
         "language": profile["language"],
         "text": obj["text"],
-        "child": {"name": profile["name"], "age": profile["age"], "gender": profile["gender"]},
+        "writer": {"name": profile["name"], "age": profile["age"], "gender": profile["gender"]},
         "wishes": [w["label"] for w in profile["wishes"]],
         # models sometimes copy the misspelling markup into this list; keep what is written
         "wishes_written": [plain(w) if isinstance(w, str) else w for w in obj["wishes_written"]],

@@ -2,10 +2,10 @@
 (no API key needed). Each job holds one or two letters, so a small model is
 never asked for many different letters at once.
 
-    python -m synthetic_handwriting.jobqueue prepare  --profiles profiles.jsonl --dir run1 [--per-job 1]
-    python -m synthetic_handwriting.jobqueue pending  --dir run1            # jobs still to do, one per line
-    python -m synthetic_handwriting.jobqueue agent-prompt --dir run1 --job job_0003
-    python -m synthetic_handwriting.jobqueue collect  --dir run1 --out letters.jsonl
+    python -m synthetic_handwriting.examples.santa.jobqueue prepare  --profiles profiles.jsonl --dir run1 [--per-job 1]
+    python -m synthetic_handwriting.examples.santa.jobqueue pending  --dir run1            # jobs still to do, one per line
+    python -m synthetic_handwriting.examples.santa.jobqueue agent-prompt --dir run1 --job job_0003
+    python -m synthetic_handwriting.examples.santa.jobqueue collect  --dir run1 --out letters.jsonl
 
 Layout of a run directory:
     system_prompt.txt          the generator's system prompt

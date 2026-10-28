@@ -1,11 +1,11 @@
 """How hard is the dataset? Run a reader (a vision LLM or Tesseract) over a
 stratified sample of rendered letters and score it against the ground truth.
 
-    python -m synthetic_handwriting.evaluate sample --render out/run1/render --n 150 --out eval/sample.jsonl
-    python -m synthetic_handwriting.evaluate run --sample eval/sample.jsonl --out eval/vlm.jsonl \
+    python -m synthetic_handwriting.examples.santa.evaluate sample --render out/run1/render --n 150 --out eval/sample.jsonl
+    python -m synthetic_handwriting.examples.santa.evaluate run --sample eval/sample.jsonl --out eval/vlm.jsonl \
         --reader vlm --model nvidia/nemotron-3.5-super-vl:free --base-url https://openrouter.ai/api/v1 --rpm 15 --workers 10
-    python -m synthetic_handwriting.evaluate run --sample eval/sample.jsonl --out eval/tess.jsonl --reader tesseract
-    python -m synthetic_handwriting.evaluate report --predictions eval/vlm.jsonl --sample eval/sample.jsonl > eval/report_vlm.md
+    python -m synthetic_handwriting.examples.santa.evaluate run --sample eval/sample.jsonl --out eval/tess.jsonl --reader tesseract
+    python -m synthetic_handwriting.examples.santa.evaluate report --predictions eval/vlm.jsonl --sample eval/sample.jsonl > eval/report_vlm.md
 
 Scores per letter:
     cer / wer      character / word error rate of the transcription against the
@@ -155,7 +155,8 @@ def score(label, pred, reader="vlm"):
     and it has no wish score."""
     truth = norm(label["transcription"])
     got = norm(pred["transcription"])
-    name = strip_vowel_marks(label["labels"]["child"]["name"]).casefold()
+    writer = label["labels"].get("writer") or label["labels"]["child"]   # "child" before the rename
+    name = strip_vowel_marks(writer["name"]).casefold()
     wishes = label["labels"].get("wishes_written") or []
     pred_name = strip_vowel_marks(pred["name"]).casefold().strip()
     name_in_text = name in strip_vowel_marks(got).casefold()

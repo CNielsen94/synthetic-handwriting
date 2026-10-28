@@ -3,7 +3,7 @@ import random
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from synthetic_handwriting import generate, profiles
+from synthetic_handwriting.examples.santa import generate, profiles
 from synthetic_handwriting.markup import parse
 
 PROFILE = profiles.profile_for("t", 0, {"en": 1.0})
@@ -42,7 +42,7 @@ def test_prompt_carries_the_profile_facts():
 
 def test_record_takes_ground_truth_from_profile():
     rec = generate.make_record(0, PROFILE, GOOD, "m")
-    assert rec["child"]["name"] == PROFILE["name"]
+    assert rec["writer"]["name"] == PROFILE["name"]
     assert rec["wishes"] == [w["label"] for w in PROFILE["wishes"]]
 
 
@@ -83,7 +83,7 @@ def test_generate_against_fake_endpoint_and_resume(tmp_path):
     assert [r["generation"]["index"] for r in rows] == [0, 1, 2, 3]
     assert len(calls) == 5                     # 1 retry + 3 letters, then 1 letter on resume
     assert calls[0]["response_format"] == {"type": "json_object"}
-    assert parse(rows[0]["text"]).transcription.endswith(rows[0]["child"]["name"])
+    assert parse(rows[0]["text"]).transcription.endswith(rows[0]["writer"]["name"])
 
 
 def fake_server(responses):

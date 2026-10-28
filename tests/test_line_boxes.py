@@ -12,7 +12,7 @@ pytestmark = pytest.mark.skipif(not os.path.exists(os.path.join(FONTS, "coverage
 
 
 def test_line_texts_match_the_transcription():
-    letter = markup.parse("Dear Santa,\n\nI want a {bik|bike} and ~~a~~ one kite.\nLeo")
+    letter = markup.parse("Dear Grandma,\n\nI want a {bik|bike} and ~~a~~ one kite.\nLeo")
     _, meta = render.render_letter(letter, FONTS, random.Random(4))
     lines = [l["text"] for l in meta["lines"]]
     expected = [l for l in letter.transcription.splitlines() if l.strip()]
@@ -20,7 +20,7 @@ def test_line_texts_match_the_transcription():
 
 
 def test_boxes_and_quads_lie_inside_page_and_photo():
-    _, meta = render.render_letter(markup.parse("Dear Santa,\nplease a bike\nLeo"), FONTS, random.Random(2))
+    _, meta = render.render_letter(markup.parse("Dear Grandma,\nplease a bike\nLeo"), FONTS, random.Random(2))
     assert len(meta["lines"]) == 3
     for l in meta["lines"]:
         x0, y0, x1, y1 = l["page_box"]
@@ -36,7 +36,7 @@ def test_boxes_hold_all_their_ink_and_stay_near_their_line():
     for seed in range(6):
         rng = random.Random(seed)
         paper = {"kind": "lined", "line_gap": 88, "top": 230, "tint": (250, 250, 250), "torn_edge": False}
-        letter = markup.parse("Dear Santa, I really want a kite,\nplease, and a big red bike,\nLove from Leo,")
+        letter = markup.parse("Dear Grandma, I really want a kite,\nplease, and a big red bike,\nLove from Leo,")
         writer = writing.make_writer(rng)
         layer, meta = writing.write_text(letter.lines, os.path.join(FONTS, "Kalam-Regular.ttf"), "latin",
                                          paper, {"type": "pen", "colour": (20, 20, 25)}, writer, rng)
@@ -52,7 +52,7 @@ def test_boxes_hold_all_their_ink_and_stay_near_their_line():
 def test_rows_carry_their_baseline_and_x_height():
     rng = random.Random(1)
     paper = {"kind": "lined", "line_gap": 88, "top": 230, "tint": (250, 250, 250), "torn_edge": False}
-    letter = markup.parse("Dear Santa,\nplease a bike\nLeo")
+    letter = markup.parse("Dear Grandma,\nplease a bike\nLeo")
     layer, meta = writing.write_text(letter.lines, os.path.join(FONTS, "Kalam-Regular.ttf"), "latin",
                                      paper, {"type": "pen", "colour": (20, 20, 25)}, writing.make_writer(rng), rng)
     bases = [r["baseline"] for r in meta["rows"]]
@@ -83,18 +83,18 @@ def test_rtl_line_text_is_logical_order():
 
 
 def test_internal_matrices_are_not_left_in_the_metadata():
-    _, meta = render.render_letter(markup.parse("Dear Santa\nLeo"), FONTS, random.Random(0))
+    _, meta = render.render_letter(markup.parse("Dear Grandma\nLeo"), FONTS, random.Random(0))
     assert "rows" not in meta and "page_to_photo" not in meta["camera"]
 
 
 def test_wear_is_recorded_in_the_metadata():
     levels = set()
     for s in range(12):
-        _, meta = render.render_letter(markup.parse("Dear Santa\nLeo"), FONTS, random.Random(s))
+        _, meta = render.render_letter(markup.parse("Dear Grandma\nLeo"), FONTS, random.Random(s))
         levels.add(meta["wrinkles"]["level"])
     assert levels >= {"flat", "light"}
 
 
 def test_texture_and_bleed_are_recorded():
-    _, meta = render.render_letter(markup.parse("Dear Santa\nLeo"), FONTS, random.Random(3))
+    _, meta = render.render_letter(markup.parse("Dear Grandma\nLeo"), FONTS, random.Random(3))
     assert {"age", "spots"} <= set(meta["texture"]) and 0 <= meta["ink_bleed"] <= 1

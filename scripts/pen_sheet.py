@@ -19,7 +19,7 @@ from synthetic_handwriting.shaping import get_font  # noqa: E402
 FONTS = os.path.join(os.path.dirname(__file__), "..", "fonts")
 # (label, text, font, draw a word at a time, right to left)
 COLUMNS = [
-    ("Latin", "Dear Santa, I want a bike", "Kalam-Regular.ttf", False, False),
+    ("Latin", "Dear Grandma, I want a bike", "Kalam-Regular.ttf", False, False),
     ("Arabic", "عزيزي بابا نويل أريد دراجة", "PlaypenSansArabic.ttf", True, True),
     ("Han", "亲爱的圣诞老人我想要小狗", "LongCang-Regular.ttf", False, False),
     ("Devanagari", "प्रिय सांता मुझे साइकिल चाहिए", "Kalam-Regular.ttf", True, False),

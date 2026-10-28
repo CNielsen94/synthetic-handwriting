@@ -1,7 +1,7 @@
 from collections import Counter
 
-from synthetic_handwriting import profiles
-from synthetic_handwriting.diversity import field_stats, flatten
+from synthetic_handwriting.examples.santa import profiles
+from synthetic_handwriting.examples.santa.diversity import field_stats, flatten
 
 LANGS = {"en": 1.0, "da": 1.0, "ar": 1.0, "zh": 1.0}
 SAMPLE = [profiles.profile_for("t", i, LANGS) for i in range(600)]

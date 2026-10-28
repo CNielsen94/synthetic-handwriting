@@ -1,7 +1,7 @@
-"""Child profiles: the concrete facts a letter is written from.
+"""Writer profiles: the concrete facts a letter is written from.
 
-    python -m synthetic_handwriting.profiles --n 1000 --out profiles.jsonl [--languages en:0.8,da:0.2] [--seed 0]
-    python -m synthetic_handwriting.diversity profiles.jsonl
+    python -m synthetic_handwriting.examples.santa.profiles --n 1000 --out profiles.jsonl [--languages en:0.8,da:0.2] [--seed 0]
+    python -m synthetic_handwriting.examples.santa.diversity profiles.jsonl
 
 Everything the LLM would otherwise pick by itself (and collapse on) is drawn
 here: name, siblings and their names, a pet and its name, and the actual wish
@@ -117,18 +117,18 @@ def pick_name(rng, language, gender, avoid=()):
     return name
 
 
-def pick_siblings(rng, language, child_age, child_name):
+def pick_siblings(rng, language, writer_age, writer_name):
     n = rng.choices(list(SIBLING_COUNTS), weights=list(SIBLING_COUNTS.values()))[0]
-    siblings, used = [], {child_name}
+    siblings, used = [], {writer_name}
     for k in range(n):
         gender = rng.choice("mf")
         if k == 0 and rng.random() < 0.03:
-            age, relation = child_age, "twin"
+            age, relation = writer_age, "twin"
         elif rng.random() < 0.5:
-            age = child_age + rng.randint(1, 8)
+            age = writer_age + rng.randint(1, 8)
             relation = "older"
         else:
-            age = max(0, child_age - rng.randint(1, 8))
+            age = max(0, writer_age - rng.randint(1, 8))
             relation = "baby" if age == 0 else "younger"
         name = pick_name(rng, language, gender, used)
         used.add(name)
