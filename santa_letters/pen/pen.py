@@ -63,10 +63,16 @@ def draw(strokes, shape, size, writer, rng):
         pts, length = _resample(np.asarray(stroke, np.float64))
         pts = _smooth(pts, 1 + int(writer["rounding"] * size * 0.04))
         n = len(pts)
+        # each stroke is a separate pen movement: it lands a little off and a little
+        # larger or smaller, so joins overlap or leave gaps as in real handwriting
+        loose = 0.2 + writer["wobble"]
+        centre = pts.mean(axis=0)
+        pts = centre + (pts - centre) * (1 + nr.normal(0, 0.05 * loose))
+        pts = pts + nr.normal(0, loose * size * 0.012, 2)
         if n >= 2:
             # smooth wobble: a few slow sines along the stroke
             s = np.arange(n) / max(1.0, size)
-            amp = writer["wobble"] * size * 0.03 / 3
+            amp = writer["wobble"] * size * 0.03
             for _ in range(3):
                 f, phase = nr.uniform(0.5, 2.0), nr.uniform(0, 2 * math.pi, 2)
                 pts[:, 0] += amp * np.sin(2 * math.pi * f * s + phase[0])

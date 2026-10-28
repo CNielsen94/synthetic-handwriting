@@ -9,6 +9,7 @@ import os
 from functools import lru_cache
 
 import numpy as np
+from skimage.measure import label, regionprops
 from skimage.morphology import skeletonize
 
 from ..fonts import load_registry
@@ -100,9 +101,23 @@ def trace(mask, threshold=0.5):
             loop.append(p)
             strokes.append(loop)
     strokes = [s for s in strokes if len(s) >= 3]
+    strokes += _dots(mask > threshold, strokes)
     h = mask.shape[0]
     strokes.sort(key=lambda s: (min(y for y, _ in s) // max(1, h // 4), min(x for _, x in s)))
     return [np.array([(x, y) for y, x in s], np.float32) for s in strokes]
+
+
+def _dots(ink, strokes):
+    """Ink blobs no stroke passes through (i-dots, Arabic and Indic dots) thin to
+    a pixel or two and get lost; give each a tiny stroke at its centre."""
+    labels = label(ink, connectivity=2)
+    touched = {labels[y, x] for s in strokes for y, x in s}
+    out = []
+    for region in regionprops(labels):
+        if region.label not in touched:
+            cy, cx = region.centroid
+            out.append([(cy, cx), (cy, cx + 0.5)])
+    return out
 
 
 @lru_cache(maxsize=20000)

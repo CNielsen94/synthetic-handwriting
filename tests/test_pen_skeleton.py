@@ -41,6 +41,16 @@ def test_strokes_cover_the_skeleton():
         assert covered[skel].mean() > 0.95, ch
 
 
+def test_dots_survive_as_strokes():
+    # the i-dot and the dot under Arabic jeem thin to one or two skeleton pixels
+    i_strokes, _, _ = skeleton().strokes_for(FONT, "i", 120)
+    assert len(i_strokes) == 2
+    arabic = os.path.join(FONTS, "PlaypenSansArabic.ttf")
+    with_dot, _, _ = skeleton().strokes_for(arabic, "ج", 120)
+    without, _, _ = skeleton().strokes_for(arabic, "ح", 120)
+    assert len(with_dot) == len(without) + 1
+
+
 def test_blank_glyph_gives_no_strokes():
     assert skeleton().strokes_for(FONT, " ", 120)[0] == []
     assert skeleton().trace(np.zeros((40, 40), np.float32)) == []
