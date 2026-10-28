@@ -72,7 +72,7 @@ def _ring(rng):
     inside = 0.08 * _smoothstep(radius - dist, 0, 20) * _smoothstep(dist / radius, 0.2, 1.0)
     inside *= 0.5 + 0.5 * smooth_noise((size, size), 4, rng)
     alpha = 0.9 * rim + np.clip(inside, 0, 1)
-    return np.clip(alpha, 0, 1) * rng.uniform(0.5, 0.85), rng.choice(COFFEE)
+    return np.clip(alpha, 0, 1) * rng.uniform(0.35, 0.7), rng.choice(COFFEE)
 
 
 def _blob(rng, size, radius, rough):
@@ -108,7 +108,7 @@ def _splash(rng):
     halo = np.clip(_blur(mask, 14) - mask, 0, 1)
     alpha = mask * (0.2 + 0.5 * pool) + 1.2 * edge + 0.35 * halo
     alpha *= 0.8 + 0.4 * fine                                      # the paper's grain shows through
-    return np.clip(alpha, 0, 1) * rng.uniform(0.5, 0.85), rng.choice(COFFEE)
+    return np.clip(alpha, 0, 1) * rng.uniform(0.3, 0.6), rng.choice(COFFEE)
 
 
 def _water(rng):
@@ -119,7 +119,7 @@ def _water(rng):
     # the fill must stay visibly darker than the paper, or the patch reads as bleached
     fill = 0.14 * mask * (0.7 + 0.3 * smooth_noise((size, size), 5, rng))
     alpha = fill + 1.0 * edge
-    return np.clip(alpha, 0, 1) * rng.uniform(0.4, 0.65), (185, 155, 95)
+    return np.clip(alpha, 0, 1) * rng.uniform(0.3, 0.5), (185, 155, 95)
 
 
 def _fingerprint(rng):
@@ -167,7 +167,7 @@ def stain_patch(kind, rng):
 def add_stains(page, rng):
     arr = np.asarray(page, np.float32).copy()
     stains = []
-    for _ in range(rng.choice([0, 0, 1, 1, 2])):
+    for _ in range(rng.choice([0, 0, 0, 1, 1, 1, 2])):
         kind = rng.choices(list(STAIN_KINDS), weights=list(STAIN_KINDS.values()))[0]
         alpha, tint, _ = stain_patch(kind, rng)
         ph, pw = alpha.shape
@@ -359,13 +359,17 @@ def _dog_ear(arr, rng, boxes, corner, tint):
     bow = rng.uniform(-0.08, 0.12) * half
     curve = bow * 4 * t * (1 - t) + rng.uniform(1, 3) * _wave(size * 2, 4, rng)[np.clip((along + size).astype(int), 0, size * 2 - 1)]
     off = side - curve                                    # distance to the bent fold
-    rx, ry = xx - 2 * off * nx, yy - 2 * off * ny         # where each flap pixel was before folding
+    # the flap curls as it lifts, so it is foreshortened towards its tip and its free
+    # edges bend: each visible flap pixel comes from further out than a flat mirror says
+    curl = rng.uniform(0.15, 0.8) / size
+    reach = off * (1 + curl * np.maximum(off, 0))
+    rx, ry = xx - 2 * reach * nx, yy - 2 * reach * ny     # where each flap pixel was before folding
     flap = (off > 0) & (rx >= 0) & (ry >= 0) & (rx / a + ry / b < 1)
     flap = _blur(flap.astype(np.float32), 0.6)
     gone = _smoothstep(-off, -0.7, 0.7)
     # the flap curls up away from the fold: its tip stands off the page and throws a
     # shadow further out the higher it is
-    lift = np.clip(off / rng.uniform(40, 90), 0, 1) * flap
+    lift = np.clip(off / rng.uniform(40, 90), 0, 1) * flap * rng.uniform(0.3, 1.0)
     shadow = np.zeros_like(flap)
     for k in range(1, 9):
         d = k * rng.uniform(1.2, 1.8)
@@ -375,7 +379,8 @@ def _dog_ear(arr, rng, boxes, corner, tint):
     shadow = np.maximum(shadow, 0.6 * np.clip(_blur(flap, 2.5) - flap, 0, 1))   # contact shadow at the fold
     back = np.array(tint, np.float32) * rng.uniform(0.9, 0.96)
     # lit unevenly: darker in the curl near the fold, brighter on the raised tip
-    flap_shade = (0.86 + 0.16 * np.clip(off / 60, 0, 1)) * (1 + 0.02 * smooth_noise((size, size), 3, rng))
+    flap_shade = (0.88 + 0.12 * np.clip(off / 60, 0, 1)) * (1 + 0.035 * smooth_noise((size, size), 5, rng))
+    flap_shade += 0.07 * np.exp(-np.maximum(off, 0) / 3.5)   # the rounded fold catches the light
     region[..., :3] *= (1 - 0.45 * np.clip(shadow, 0, 1))[..., None]
     region[..., :3] = region[..., :3] * (1 - flap[..., None]) + (back * flap_shade[..., None]) * flap[..., None]
     region[..., 3] = np.maximum(region[..., 3] * (1 - gone), 255 * flap)
