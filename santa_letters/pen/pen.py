@@ -1,0 +1,91 @@
+"""A simulated pen that redraws skeleton strokes in a given writer's hand.
+
+A writer is a handful of numbers fixed for a whole letter: how much the
+trajectory wobbles, tremor, overshoot at stroke ends, nib width, pressure,
+how much fast strokes thin out, and how much sharp corners round off.
+`child_like` shifts wobble, tremor and rounding upward. Every stroke then
+gets its own noise on top, so no two copies of a letter match.
+"""
+import math
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+OVERSAMPLE = 2          # draw at 2x and downsample, for anti-aliased edges
+
+
+def sample_pen_writer(rng, child_like):
+    c = min(1.0, max(0.0, child_like))
+    return {
+        "wobble": min(1.0, rng.uniform(0, 0.6) + 0.4 * c),
+        "tremor": min(1.0, rng.uniform(0, 0.5) + 0.4 * c),
+        "overshoot": rng.uniform(0, 1),
+        "nib": round(rng.uniform(3, 10) + 2 * c * rng.random(), 2),
+        "speed_width": rng.uniform(0, 1),
+        "pressure": rng.uniform(0.6, 1.2),
+        "rounding": min(1.0, rng.uniform(0, 0.6) + 0.4 * c),
+        "child_like": c,
+    }
+
+
+def _resample(pts, step=1.0):
+    seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+    arc = np.concatenate([[0], np.cumsum(seg)])
+    if arc[-1] < step:
+        return pts[:1].copy(), arc[-1]
+    s = np.arange(0, arc[-1], step)
+    return np.stack([np.interp(s, arc, pts[:, 0]), np.interp(s, arc, pts[:, 1])], axis=1), arc[-1]
+
+
+def _smooth(pts, window):
+    if window < 2 or len(pts) < 3:
+        return pts
+    pad = window // 2
+    padded = np.pad(pts, ((pad, pad), (0, 0)), mode="edge")
+    kernel = np.ones(window) / window
+    return np.stack([np.convolve(padded[:, k], kernel, mode="valid")[:len(pts)] for k in (0, 1)], axis=1)
+
+
+def _speed(n):
+    """Sigma-lognormal-like speed over a stroke: slow start, fast middle, slow end."""
+    u = np.linspace(0.01, 0.99, n)
+    v = np.exp(-(np.log(u) - math.log(0.4)) ** 2 / (2 * 0.5 ** 2))
+    return v / v.max()
+
+
+def draw(strokes, shape, size, writer, rng):
+    """Ink coverage in [0, 1], float32, of the given (h, w) shape, in the strokes' pixel frame."""
+    h, w = shape
+    canvas = Image.new("L", (w * OVERSAMPLE, h * OVERSAMPLE), 0)
+    d = ImageDraw.Draw(canvas)
+    nr = np.random.default_rng(rng.randint(0, 2**31))
+    for stroke in strokes:
+        pts, length = _resample(np.asarray(stroke, np.float64))
+        pts = _smooth(pts, 1 + int(writer["rounding"] * size * 0.04))
+        n = len(pts)
+        if n >= 2:
+            # smooth wobble: a few slow sines along the stroke
+            s = np.arange(n) / max(1.0, size)
+            amp = writer["wobble"] * size * 0.03 / 3
+            for _ in range(3):
+                f, phase = nr.uniform(0.5, 2.0), nr.uniform(0, 2 * math.pi, 2)
+                pts[:, 0] += amp * np.sin(2 * math.pi * f * s + phase[0])
+                pts[:, 1] += amp * np.sin(2 * math.pi * f * s + phase[1])
+            # overshoot past the end along the last tangent
+            tangent = pts[-1] - pts[max(0, n - 4)]
+            norm = np.linalg.norm(tangent)
+            if norm > 0:
+                extra = writer["overshoot"] * size * 0.05 * nr.uniform(0.3, 1.0)
+                k = int(extra)
+                if k:
+                    pts = np.vstack([pts, pts[-1] + np.outer(np.arange(1, k + 1), tangent / norm)])
+            # tremor: small, fast jitter
+            jitter = nr.normal(0, writer["tremor"] * size * 0.006, pts.shape)
+            pts = pts + _smooth(jitter, 3)
+        speed = _speed(len(pts))
+        width = writer["nib"] * size / 100 * writer["pressure"] * (1 - writer["speed_width"] * speed * 0.6)
+        for (x, y), wd in zip(pts * OVERSAMPLE, width * OVERSAMPLE):
+            r = max(0.6, wd / 2)
+            d.ellipse([x - r, y - r, x + r, y + r], fill=255)
+    small = canvas.resize((w, h), Image.Resampling.BOX)
+    return np.asarray(small, np.float32) / 255
