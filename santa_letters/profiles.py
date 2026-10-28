@@ -58,6 +58,13 @@ WISH_COUNTS = [1, 2, 3, 3, 4, 4, 5, 6, 8]
 BRAND_SHARE = 0.5                  # chance a branded item is asked for by brand
 
 
+def strip_vowel_marks(text):
+    """Remove optional vowel marks (Arabic harakat, Hebrew niqqud). Children rarely
+    write them, and a name stored with them would never match the letter."""
+    return "".join(c for c in text if not (0x064B <= ord(c) <= 0x0652 or ord(c) == 0x0670
+                                           or 0x05B0 <= ord(c) <= 0x05C7))
+
+
 @lru_cache(maxsize=None)
 def names_table():
     """{language: {gender: ([names], [weights])}}; unisex names count for both genders.
@@ -84,7 +91,7 @@ def names_table():
         g = out.setdefault(lang, {"m": ([], []), "f": ([], [])})
         for row in rs:
             for gender in ("m", "f") if row["gender"] == "u" else (row["gender"],):
-                g[gender][0].append(row["name"])
+                g[gender][0].append(strip_vowel_marks(row["name"]))
                 g[gender][1].append(float(row["weight"]) ** NAME_FLATTEN)
     return out
 

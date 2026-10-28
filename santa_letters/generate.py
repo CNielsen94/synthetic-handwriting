@@ -26,7 +26,7 @@ import urllib.request
 
 from .fonts import char_script
 from .markup import parse
-from .profiles import parse_languages, profile_for
+from .profiles import parse_languages, profile_for, strip_vowel_marks
 
 # script the letter must be written in; Latin-script languages are checked as "latin"
 LANGUAGE_SCRIPT = {"ru": {"cyrillic"}, "el": {"greek"}, "zh": {"han"}, "ja": {"han", "kana"},
@@ -41,10 +41,7 @@ LANGUAGE_NAMES = {
     "he": "Hebrew", "hi": "Hindi", "th": "Thai", "vi": "Vietnamese",
 }
 
-SYSTEM = """You write realistic letters to Santa Claus as children write them.
-Answer with ONE JSON object and nothing else:
-{"text": str, "wishes_written": [str], "mentions": [str]}
-- "text" is the letter exactly as the child writes it, with real line breaks (\\n).
+RULES = """- "text" is the letter exactly as the child writes it, with real line breaks (\\n).
 - Mark a crossed-out word as ~~word~~ (the child wrote it, then scribbled it out).
 - Mark a misspelling as {written|intended}, e.g. {raindeer|reindeer}. Only the
   written form appears on the page. Do not use braces or ~~ for anything else.
@@ -53,6 +50,37 @@ Answer with ONE JSON object and nothing else:
 - "mentions" lists people, animals and characters named in the letter.
 - Use exactly the facts given (name, family, pet, gifts). Do not add other gifts.
 - No emoji. Plain characters only."""
+
+SYSTEM = f"""You write realistic letters to Santa Claus as children write them.
+Answer with ONE JSON object and nothing else:
+{{"text": str, "wishes_written": [str], "mentions": [str]}}
+{RULES}"""
+
+SYSTEM_MULTI = f"""You write realistic letters to Santa Claus as children write them.
+You get several numbered requests, each for a different child. Write each letter
+on its own, following only its own request; the children do not know each other.
+Answer with ONE JSON object and nothing else:
+{{"letters": [{{"request": int, "text": str, "wishes_written": [str], "mentions": [str]}}, ...]}}
+with exactly one entry per request, "request" being its number. For each letter:
+{RULES}"""
+
+
+def multi_prompt(prompts):
+    return "\n\n".join(f"Request {n}:\n{p}" for n, p in enumerate(prompts, 1))
+
+
+def split_multi(obj, count):
+    """{request number (1-based): letter object} from a multi-letter reply."""
+    letters = obj.get("letters") if isinstance(obj, dict) else None
+    if not isinstance(letters, list):
+        raise ValueError("no letters list in reply")
+    out = {}
+    for pos, item in enumerate(letters, 1):
+        if isinstance(item, dict):
+            n = item.get("request", pos)
+            if isinstance(n, int) and 1 <= n <= count and n not in out:
+                out[n] = item
+    return out
 
 # languages written without spaces get a character count instead of a word count
 CHARS_PER_WORD = {"zh": 1.7, "ja": 2.0, "th": 5.0}
@@ -127,7 +155,8 @@ def validate(obj, profile=None):
         problems.append("wishes_written is not a list")
     elif profile and len(obj["wishes_written"]) != len(profile["wishes"]):
         problems.append(f"{len(obj['wishes_written'])} wishes written, {len(profile['wishes'])} asked for")
-    if profile and profile["name"].casefold() not in parse(text).transcription.casefold():
+    if profile and strip_vowel_marks(profile["name"]).casefold() \
+            not in strip_vowel_marks(parse(text).transcription).casefold():
         problems.append(f"name {profile['name']} not in the letter")
     if profile:
         want = LANGUAGE_SCRIPT.get(profile["language"], {"latin"})
@@ -135,9 +164,12 @@ def validate(obj, profile=None):
         share = sum(s in want for s in letters) / max(1, len(letters))
         if share < MIN_SCRIPT_SHARE:
             problems.append(f"only {share:.0%} of the letter is in the {profile['language']} script")
-    if any(MARKUP.search(w) for w in obj.get("wishes_written") or [] if isinstance(w, str)):
-        problems.append("markup inside wishes_written")
     return problems
+
+
+def plain(text):
+    """Markup reduced to what is on the page: {written|intended} -> written, ~~x~~ -> ''."""
+    return re.sub(r"\s+", " ", re.sub(r"~~[^~\n]+~~", "", re.sub(r"\{([^{}|\n]*)\|[^{}\n]*\}", r"\1", text))).strip()
 
 
 def make_record(i, profile, obj, model):
@@ -148,7 +180,8 @@ def make_record(i, profile, obj, model):
         "text": obj["text"],
         "child": {"name": profile["name"], "age": profile["age"], "gender": profile["gender"]},
         "wishes": [w["label"] for w in profile["wishes"]],
-        "wishes_written": obj["wishes_written"],
+        # models sometimes copy the misspelling markup into this list; keep what is written
+        "wishes_written": [plain(w) if isinstance(w, str) else w for w in obj["wishes_written"]],
         "mentions": obj.get("mentions", []),
         "generation": {"index": i, "model": model, "profile": profile},
     }
@@ -253,6 +286,8 @@ def main(argv=None):
     ap.add_argument("--api-key", default=os.environ.get("OPENROUTER_API_KEY") or os.environ.get("OPENAI_API_KEY", "none"),
                     help="default: $OPENROUTER_API_KEY or $OPENAI_API_KEY")
     ap.add_argument("--rpm", type=float, help="max requests per minute (OpenRouter free models allow 20)")
+    ap.add_argument("--per-request", type=int, default=1,
+                    help="letters asked for in one request (each still validated on its own; failures retried)")
     ap.add_argument("--workers", type=int, default=1,
                     help="letters in flight at once; slow reasoning models need several to use the --rpm budget")
     ap.add_argument("--languages", default="en:0.8,da:0.05,de:0.05,es:0.05,zh:0.05",
@@ -279,40 +314,69 @@ def main(argv=None):
     client = Client(a.base_url, a.model, a.api_key, a.temperature, rpm=a.rpm)
     todo = [i for i in indexes if i not in done]
     write_lock, stop = threading.Lock(), threading.Event()
-    counts = {"ok": 0, "failed": 0}
+    counts = {"ok": 0, "failed": 0, "requests": 0}
 
-    def write_one(i, out):
-        if stop.is_set():
-            return
-        p = profiles[i] if profiles else profile_for(a.seed, i, languages)
-        messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user_prompt(p)}]
-        for attempt in range(a.retries):
+    def ask(group):
+        """One request for the letters in group; returns {index: (obj, problems)}."""
+        ps = {i: (profiles[i] if profiles else profile_for(a.seed, i, languages)) for i in group}
+        if len(group) == 1:
+            i = group[0]
+            messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user_prompt(ps[i])}]
             try:
                 obj = parse_reply(client.chat(messages))
-                problems = validate(obj, p)
+                return {i: (obj, validate(obj, ps[i]))}
+            except DailyLimit:
+                raise
+            except Exception as e:
+                return {i: (None, [f"{type(e).__name__}: {e}"])}
+        messages = [{"role": "system", "content": SYSTEM_MULTI},
+                    {"role": "user", "content": multi_prompt([user_prompt(ps[i]) for i in group])}]
+        try:
+            letters = split_multi(parse_reply(client.chat(messages)), len(group))
+        except DailyLimit:
+            raise
+        except Exception as e:
+            return {i: (None, [f"{type(e).__name__}: {e}"]) for i in group}
+        out = {}
+        for n, i in enumerate(group, 1):
+            obj = letters.get(n)
+            out[i] = (obj, validate(obj, ps[i]) if obj else ["missing from the reply"])
+        return out
+
+    def write_group(group, out):
+        left = list(group)
+        for attempt in range(a.retries):
+            if stop.is_set() or not left:
+                break
+            try:
+                results = ask(left)
             except DailyLimit as e:
                 if not stop.is_set():
                     print(f"stopping: {e}\nrerun the same command later to continue", file=sys.stderr)
                 stop.set()
                 return
-            except Exception as e:
-                obj, problems = None, [f"{type(e).__name__}: {e}"]
-            if not problems:
-                break
-            print(f"letter {i} attempt {attempt + 1}: {'; '.join(problems)}"[:300], file=sys.stderr)
-        else:
             with write_lock:
-                counts["failed"] += 1
-            return
-        record = make_record(i, p, obj, a.model)
-        with write_lock:
-            out.write(json.dumps(record, ensure_ascii=False) + "\n")
-            out.flush()
-            counts["ok"] += 1
-            print(f"{record['id']} ok ({counts['ok']}/{len(todo)})", file=sys.stderr)
+                counts["requests"] += 1
+            for i, (obj, problems) in results.items():
+                if problems:
+                    print(f"letter {i} attempt {attempt + 1}: {'; '.join(problems)}"[:300], file=sys.stderr)
+                    continue
+                p = profiles[i] if profiles else profile_for(a.seed, i, languages)
+                record = make_record(i, p, obj, a.model)
+                with write_lock:
+                    out.write(json.dumps(record, ensure_ascii=False) + "\n")
+                    out.flush()
+                    counts["ok"] += 1
+                    print(f"{record['id']} ok ({counts['ok']}/{len(todo)})", file=sys.stderr)
+                left.remove(i)
+        if left and not stop.is_set():
+            with write_lock:
+                counts["failed"] += len(left)
 
+    groups = [todo[k:k + a.per_request] for k in range(0, len(todo), a.per_request)]
     with open(a.out, "a", encoding="utf-8") as out, ThreadPoolExecutor(a.workers) as pool:
-        list(pool.map(lambda i: write_one(i, out), todo))
+        list(pool.map(lambda g: write_group(g, out), groups))
+    print(f"{counts['requests']} requests for {counts['ok']} letters", file=sys.stderr)
     if stop.is_set():
         return 2
     print(f"done; {counts['failed']} letter(s) failed validation after {a.retries} attempts", file=sys.stderr)

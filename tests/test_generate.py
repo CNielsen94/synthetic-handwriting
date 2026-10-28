@@ -169,9 +169,10 @@ def test_validate_rejects_letter_in_the_wrong_language():
     assert any("script" in p for p in generate.validate(mixed, zh))
 
 
-def test_validate_rejects_markup_in_wishes_written():
-    reply = {**GOOD, "wishes_written": ["{bik|bike}"] + ["x"] * (len(PROFILE["wishes"]) - 1)}
-    assert "markup inside wishes_written" in generate.validate(reply, PROFILE)
+def test_markup_in_wishes_written_is_cleaned_not_rejected():
+    reply = {**GOOD, "wishes_written": ["a {bik|bike} ~~red~~ blue"] + ["x"] * (len(PROFILE["wishes"]) - 1)}
+    assert generate.validate(reply, PROFILE) == []
+    assert generate.make_record(0, PROFILE, reply, "m")["wishes_written"][0] == "a bik blue"
 
 
 def test_client_treats_empty_reply_as_error():
@@ -214,6 +215,57 @@ def test_generate_with_parallel_workers(tmp_path):
         server.shutdown()
     rows = [json.loads(l) for l in out.read_text().splitlines()]
     assert rc == 0 and sorted(r["generation"]["index"] for r in rows) == list(range(12))
+
+
+def test_name_check_ignores_optional_vowel_marks():
+    ar = {**profiles.profile_for("t", 0, {"ar": 1.0}), "name": "هِشام"}
+    reply = {"text": "عزيزي بابا نويل\nأريد دراجة\nهشام", "wishes_written": ["x"] * len(ar["wishes"])}
+    assert not any("not in the letter" in p for p in generate.validate(reply, ar))
+    assert profiles.strip_vowel_marks("هِشام") == "هشام"
+    assert profiles.strip_vowel_marks("नमस्ते") == "नमस्ते"        # Hindi vowel signs are spelling, kept
+
+
+def test_split_multi_maps_letters_to_requests():
+    reply = {"letters": [{"request": 2, "text": "b"}, {"request": 1, "text": "a"}, {"request": 9, "text": "x"}]}
+    assert {n: l["text"] for n, l in generate.split_multi(reply, 2).items()} == {1: "a", 2: "b"}
+
+
+def test_generate_several_letters_per_request(tmp_path):
+    seen = []
+
+    class Multi(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            prompt = body["messages"][1]["content"]
+            blocks = prompt.split("Request ")[1:] if "Request 1:" in prompt else [prompt]
+            seen.append(len(blocks))
+            letters = []
+            for n, block in enumerate(blocks, 1):
+                name = block.split("by ", 1)[1].split(",", 1)[0]
+                k = int(block.split("exactly these ", 1)[1].split(" ", 1)[0])
+                letters.append({"request": n, "text": f"Dear Santa\nplease\n{name}", "wishes_written": ["w"] * k})
+            if len(seen) == 1:
+                letters = letters[:-1]                    # first reply forgets one letter
+            reply = letters[0] if len(blocks) == 1 and "Request 1:" not in prompt else {"letters": letters}
+            data = json.dumps({"choices": [{"message": {"content": json.dumps(reply)}}]}).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Multi)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    out = tmp_path / "letters.jsonl"
+    try:
+        rc = generate.main(["--n", "10", "--per-request", "5", "--out", str(out), "--model", "fake",
+                            "--base-url", f"http://127.0.0.1:{server.server_port}/v1", "--languages", "en:1"])
+    finally:
+        server.shutdown()
+    rows = [json.loads(l) for l in out.read_text().splitlines()]
+    assert rc == 0 and sorted(r["generation"]["index"] for r in rows) == list(range(10))
+    assert seen == [5, 1, 5]          # 5 letters, the forgotten one alone, then the next 5
 
 
 def test_generate_from_compiled_profiles(tmp_path):
