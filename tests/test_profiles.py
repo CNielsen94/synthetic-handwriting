@@ -147,3 +147,33 @@ def test_cli_list_and_show(capsys, tmp_path):
     assert "neat" in capsys.readouterr().out
     P.main(["show", "w", "--profiles-dir", str(tmp_path)])
     assert json.loads(capsys.readouterr().out)["hand.mess"] == {"fixed": 0.1}
+
+
+def _bad_mix(tmp_path, text):
+    path = tmp_path / "bad.json"
+    path.write_text(text)
+    return str(path)
+
+
+@pytest.mark.parametrize("kind", [
+    "mix_setting_typo", "mix_bad_json", "mix_list", "mix_entry_not_dict",
+    "profile_settings_list", "profile_extends_list", "missing_dir", "profile_bad_json"])
+def test_malformed_files_raise_settings_error_naming_source(tmp_path, kind):
+    profs = {"x": {}}
+    if kind.startswith("mix_"):
+        text = {"mix_setting_typo": json.dumps({"entries": [{"profile": "x", "settings": {"hand.mes": 1}}]}),
+                "mix_bad_json": "{oops", "mix_list": "[]",
+                "mix_entry_not_dict": json.dumps({"entries": ["x"]})}[kind]
+        path = _bad_mix(tmp_path, text)
+        with pytest.raises(SettingsError, match="bad.json"):
+            P.parse_mix(path, profs)
+        return
+    if kind == "missing_dir":
+        with pytest.raises(SettingsError, match="nowhere"):
+            P.load_profiles([tmp_path / "nowhere"])
+        return
+    text = {"profile_settings_list": '{"settings": []}', "profile_extends_list": '{"extends": ["a"]}',
+            "profile_bad_json": "{oops"}[kind]
+    (tmp_path / "bad.json").write_text(text)
+    with pytest.raises(SettingsError, match="bad.json"):
+        P.load_profiles([tmp_path])

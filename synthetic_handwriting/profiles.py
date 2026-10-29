@@ -25,6 +25,10 @@ def _check_variation(value, where):
 def _profile(name, body, path):
     if not isinstance(body, dict):
         raise SettingsError(f"profile {name!r} in {path}: expected a JSON object")
+    if not isinstance(body.get("settings", {}), dict):
+        raise SettingsError(f"profile {name!r} in {path}: settings must be a JSON object")
+    if body.get("extends") is not None and not isinstance(body["extends"], str):
+        raise SettingsError(f"profile {name!r} in {path}: extends must be a profile name")
     unknown = set(body) - set(_PROFILE_KEYS)
     if unknown:
         raise SettingsError(f"profile {name!r} in {path}: unknown keys {sorted(unknown)}")
@@ -37,6 +41,8 @@ def load_profiles(dirs=()):
     """Built-in profiles, then each folder in order; later names replace earlier ones."""
     profiles = {}
     for folder in [BUILTIN_DIR, *dirs]:
+        if not os.path.isdir(folder):
+            raise SettingsError(f"profiles folder {str(folder)!r} does not exist")
         for fname in sorted(os.listdir(folder)):
             if not fname.endswith(".json"):
                 continue
@@ -81,7 +87,7 @@ def profile_specs(name, profiles):
                 raise SettingsError(f"unknown profile {current!r}; known: {sorted(profiles)}")
             child = profiles[chain[-1]]
             raise SettingsError(f"profile {chain[-1]!r} ({child['source']}) extends missing "
-                                f"profile {current!r}")
+                                f"profile {current!r} (chain {' -> '.join(chain + [current])})")
         chain.append(current)
         current = profiles[current]["extends"]
     specs = {}
@@ -105,6 +111,8 @@ def parse_settings(pairs):
 
 
 def _entry(item, profiles, where):
+    if not isinstance(item, dict):
+        raise SettingsError(f"{where}: each mix entry must be a JSON object, got {item!r}")
     name = item.get("profile")
     if name != "random" and name not in profiles:
         raise SettingsError(f"{where}: unknown profile {name!r}; known: {sorted(profiles)}")
@@ -112,8 +120,13 @@ def _entry(item, profiles, where):
     if isinstance(weight, bool) or not isinstance(weight, (int, float)) or weight <= 0:
         raise SettingsError(f"{where}: weight for {name!r} must be above 0, got {weight!r}")
     settings = item.get("settings", {})
+    if not isinstance(settings, dict):
+        raise SettingsError(f"{where}: settings for {name!r} must be a JSON object")
     for key, value in settings.items():
-        parse_spec(key, value)
+        try:
+            parse_spec(key, value)
+        except SettingsError as exc:
+            raise SettingsError(f"{where}: {exc}") from exc
     return {"profile": name, "weight": float(weight),
             "variation": _check_variation(item.get("variation"), where), "settings": settings}
 
@@ -121,8 +134,13 @@ def _entry(item, profiles, where):
 def parse_mix(spec, profiles):
     """A mix from a JSON file path or an inline 'a:30,b:70'; weights are normalised."""
     if os.path.isfile(spec):
-        with open(spec) as f:
-            data = json.load(f)
+        try:
+            with open(spec) as f:
+                data = json.load(f)
+        except json.JSONDecodeError as exc:
+            raise SettingsError(f"{spec}: not valid JSON ({exc})") from exc
+        if not isinstance(data, dict):
+            raise SettingsError(f"{spec}: expected a JSON object at the top level")
         items = data.get("entries")
         if not isinstance(items, list) or not items:
             raise SettingsError(f"{spec}: a mix needs a non-empty 'entries' list")
