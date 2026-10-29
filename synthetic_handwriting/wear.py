@@ -164,10 +164,13 @@ def stain_patch(kind, rng):
     return alpha.astype(np.float32), tint, kind
 
 
-def add_stains(page, rng):
+def add_stains(page, rng, count=None, strength=1.0):
+    """Coffee rings, splashes, water marks, fingerprints. count: how many (None draws it);
+    strength multiplies every stain's opacity."""
     arr = np.asarray(page, np.float32).copy()
     stains = []
-    for _ in range(rng.choice([0, 0, 0, 1, 1, 1, 2])):
+    n = rng.choice([0, 0, 0, 1, 1, 1, 2])
+    for _ in range(n if count is None else count):
         kind = rng.choices(list(STAIN_KINDS), weights=list(STAIN_KINDS.values()))[0]
         alpha, tint, _ = stain_patch(kind, rng)
         ph, pw = alpha.shape
@@ -178,7 +181,7 @@ def add_stains(page, rng):
         px1, py1 = min(pw, W - x0), min(ph, H - y0)
         if px1 <= px0 or py1 <= py0:
             continue
-        a = alpha[py0:py1, px0:px1, None]
+        a = np.clip(alpha[py0:py1, px0:px1, None] * strength, 0, 1)
         region = arr[y0 + py0:y0 + py1, x0 + px0:x0 + px1, :3]
         # a stain darkens what is under it, ink included
         region[:] = region * (1 - a) + np.array(tint, np.float32) * a * (region / 255) ** 0.5
@@ -416,11 +419,12 @@ def _tear(arr, rng, boxes, sides):
     return True
 
 
-def add_edges(page, rng, boxes, force=None):
+def add_edges(page, rng, boxes, force=None, probs=None):
     """Torn spiral edge, punched holes, a torn-off or folded corner, a small rip.
-    None of them reaches a line box. force: a set of features to apply for sure."""
+    None of them reaches a line box. force: a set of features to apply for sure.
+    probs: chance of each feature by name (default EDGE_FEATURES)."""
     arr = np.asarray(page, np.float32).copy()
-    want = {f for f, p in EDGE_FEATURES.items() if rng.random() < p}
+    want = {f for f, p in (probs or EDGE_FEATURES).items() if rng.random() < p}
     if force is not None:
         want = set(force)
     elif "torn_edge" in want:
@@ -555,12 +559,16 @@ def fold_field(rng, h, w, c):
     return shade, dy.astype(np.float32)
 
 
-def add_folds(page, rng):
+def add_folds(page, rng, horizontal=None, vertical=None):
     """Letter folded in thirds (and sometimes in half across): uneven creases,
     each panel at its own angle to the light, the writing bent a little at the folds.
     Nothing here runs along a straight row: every step in brightness follows a crease."""
-    folds_h = [] if rng.random() < 0.25 else [H / 3 + rng.gauss(0, 15), 2 * H / 3 + rng.gauss(0, 15)]
-    folds_v = [W / 2 + rng.gauss(0, 20)] if rng.random() < 0.3 else []
+    if horizontal is None:
+        horizontal = rng.random() >= 0.25
+    folds_h = [H / 3 + rng.gauss(0, 15), 2 * H / 3 + rng.gauss(0, 15)] if horizontal else []
+    if vertical is None:
+        vertical = rng.random() < 0.3
+    folds_v = [W / 2 + rng.gauss(0, 20)] if vertical else []
     shade = np.ones((H, W), np.float32)
     dy = np.zeros((H, W), np.float32)
     dx = np.zeros((H, W), np.float32)

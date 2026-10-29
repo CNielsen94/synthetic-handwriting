@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw
 from skimage.morphology import binary_erosion
 
 from synthetic_handwriting import wear
+from synthetic_handwriting.writing import H, W
 
 
 def roundness(mask):
@@ -260,3 +261,10 @@ def test_dog_ear_lifts_and_casts_a_shadow():
     x0, y0, x1, y1 = wear._corner_box(meta["dog_ear"], 260, 260)
     region, opaque = lum[y0:y1, x0:x1], a[y0:y1, x0:x1] == 255
     assert region[opaque].min() < 240 - 30, "no shadow under the flap"
+
+
+def test_stain_strength_zero_leaves_the_paper_clean():
+    page = Image.new("RGBA", (W, H), (240, 236, 222, 255))
+    out, stains = wear.add_stains(page, random.Random(3), count=2, strength=0)
+    assert len(stains) == 2
+    assert np.array_equal(np.asarray(out), np.asarray(page))

@@ -16,7 +16,7 @@ from . import scene
 from .pen.skeleton import pen_ok
 from .profiles import load_profiles, profile_specs
 from .settings import parse_spec, resolve, stream
-from .wear import add_edges, add_folds, add_stains, add_texture, add_wrinkles, bleed_ink
+from .wear import EDGE_FEATURES, add_edges, add_folds, add_stains, add_texture, add_wrinkles, bleed_ink
 from .writing import H, LEFT_MARGIN, W, LayoutOverflow, bilinear, pen_from_settings, write_text, writer_from_settings
 
 SIZE_STEPS = [1.0, 0.85, 0.72, 0.6]   # narrower ruling and smaller writing until the letter fits
@@ -24,16 +24,19 @@ SIZE_STEPS = [1.0, 0.85, 0.72, 0.6]   # narrower ruling and smaller writing unti
 
 # ---------------------------------------------------------------- page
 
-def make_paper(rng, scale=1.0, rtl=False, kind=None):
+def make_paper(rng, scale=1.0, rtl=False, kind=None, tint=None, line_gap=None):
     """Blank sheet as RGBA; alpha holds the sheet's outline (wear.add_edges tears it).
     scale < 1 gives narrower ruling, for letters that need more lines.
     rtl puts the margin line on the right, as in Arabic and Hebrew notebooks.
-    kind forces the ruling; the other paper settings arrive with the wear stages."""
+    kind, tint (RGB) and line_gap (px, before scale) replace the matching random choice."""
     kind = kind or rng.choices(["lined", "squared", "plain"], weights=[5, 3, 2])[0]
-    tint = rng.choice([(246, 241, 228), (250, 249, 244), (240, 236, 222), (236, 240, 246)])
+    from .settings import PAPER_TINTS      # settings imports this module's neighbours; import late
+    drawn = rng.choice(PAPER_TINTS)
+    tint = tuple(tint) if tint is not None else drawn
     paper = Image.new("RGB", (W, H), tint)
     d = ImageDraw.Draw(paper)
-    line_gap = int(rng.randint(84, 100) * scale)
+    drawn_gap = rng.randint(84, 100)
+    line_gap = int((drawn_gap if line_gap is None else line_gap) * scale)
     top = int(rng.randint(200, 260) * (0.5 + scale / 2))
     if kind == "lined":
         y = top
@@ -71,13 +74,14 @@ def homography(src, dst):
     return np.append(h, 1).reshape(3, 3)
 
 
-def table_photo(u, v, rng):
+def table_photo(u, v, rng, surface=None):
     """The table top as the camera sees it. u, v: where each photo pixel lands in the
     page's plane, so the table shares the page's perspective."""
     s = scene.TEXELS_PER_PAGE_PX
     u0, v0 = float(u.min()) - 2, float(v.min()) - 2
     th, tw = int((float(v.max()) - v0) * s) + 4, int((float(u.max()) - u0) * s) + 4
     kind = scene.pick_surface(rng)
+    kind = surface or kind
     tex, table = scene.surface_texture(kind, th, tw, rng)
     bg = bilinear(tex, (u - u0) * s, (v - v0) * s)
     if table["gloss"] > 0:
@@ -94,15 +98,21 @@ def table_photo(u, v, rng):
     return bg, table
 
 
-def photograph(page, rng, folds_h, clutter=False):
+def photograph(page, rng, folds_h, clutter=False, opts=None):
+    """opts: scale, rotation, keystone, phone_shadow (bool), white_balance, blur, noise,
+    jpeg_quality, surface. Each replaces the matching random draw, which is still made,
+    so fixing one leaves the others as they were."""
+    opts = opts or {}
+    def pick(name, drawn):
+        return opts.get(name, drawn)
     out_w, out_h = 1500, 2000                    # 3:4 phone portrait
-    scale = rng.uniform(0.74, 0.88)
+    scale = pick("scale", rng.uniform(0.74, 0.88))
     pw, ph = out_w * scale, out_w * scale * H / W
     if ph > out_h * 0.94:
         ph = out_h * 0.94
         pw = ph * W / H
     cx, cy = out_w / 2 + rng.gauss(0, 25), out_h / 2 + rng.gauss(0, 30)
-    rot = rng.uniform(-6, 6)
+    rot = pick("rotation", rng.uniform(-6, 6))
     ang = math.radians(rot)
     corners = []
     for dx, dy in [(-1, -1), (1, -1), (1, 1), (-1, 1)]:
@@ -110,7 +120,7 @@ def photograph(page, rng, folds_h, clutter=False):
         corners.append([cx + x * math.cos(ang) - y * math.sin(ang),
                         cy + x * math.sin(ang) + y * math.cos(ang)])
     # phone held at an angle: the far edge of the page shrinks
-    keystone = rng.uniform(0.0, 0.10)
+    keystone = pick("keystone", rng.uniform(0.0, 0.10))
     if rng.random() < 0.8:
         corners[0][0] += keystone * pw / 2; corners[1][0] -= keystone * pw / 2
     else:
@@ -132,7 +142,7 @@ def photograph(page, rng, folds_h, clutter=False):
     warped = bilinear(np.asarray(page, np.float32), u, v)
     alpha = warped[..., 3:4] / 255
 
-    bg, table = table_photo(table_u, table_v, rng)
+    bg, table = table_photo(table_u, table_v, rng, opts.get("surface"))
     shadow = (rng.uniform(4, 14), rng.uniform(4, 14))
     items = []
     if clutter:                                     # objects around the sheet: flavour, off by default
@@ -149,7 +159,7 @@ def photograph(page, rng, folds_h, clutter=False):
     grad = 1 + rng.uniform(0.05, 0.18) * ((xx / out_w - 0.5) * math.cos(th) + (yy / out_h - 0.5) * math.sin(th))
     vig = 1 - rng.uniform(0.15, 0.35) * (((xx / out_w - 0.5) ** 2 + (yy / out_h - 0.5) ** 2) * 2)
     light = grad * vig
-    phone_shadow = rng.random() < 0.35
+    phone_shadow = pick("phone_shadow", rng.random() < 0.35)
     if phone_shadow:
         m = Image.new("L", (out_w, out_h), 0)
         ex = rng.uniform(0.2, 0.8) * out_w
@@ -158,14 +168,14 @@ def photograph(page, rng, folds_h, clutter=False):
         light *= 1 - rng.uniform(0.15, 0.3) * m
     img *= light[..., None]
     # white balance: warm indoor light or cool daylight
-    wb = rng.choice(["warm", "cool", "neutral"])
+    wb = pick("white_balance", rng.choice(["warm", "cool", "neutral"]))
     img *= np.array({"warm": (1.06, 1.0, 0.88), "cool": (0.95, 1.0, 1.06), "neutral": (1.0, 1.0, 1.0)}[wb], np.float32)
-    img += np.random.default_rng(rng.randint(0, 2**31)).normal(0, rng.uniform(2, 6), img.shape)
+    img += np.random.default_rng(rng.randint(0, 2**31)).normal(0, pick("noise", rng.uniform(2, 6)), img.shape)
 
     photo = Image.fromarray(img.clip(0, 255).astype(np.uint8))
-    photo = photo.filter(ImageFilter.GaussianBlur(rng.uniform(0.4, 1.1)))
+    photo = photo.filter(ImageFilter.GaussianBlur(pick("blur", rng.uniform(0.4, 1.1))))
     photo = photo.filter(ImageFilter.UnsharpMask(2, 60, 2))   # phone sharpening halo
-    quality = rng.randint(55, 85)
+    quality = pick("jpeg_quality", rng.randint(55, 85))
     buf = io.BytesIO()
     photo.save(buf, "JPEG", quality=quality)
     meta = {"background": table["kind"], "table": table, "clutter": items, "rotation_deg": round(rot, 2), "keystone": round(keystone, 3),
@@ -234,7 +244,8 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None, 
     paper_rng, writing_rng, marks_rng = stream(base, "paper"), stream(base, "writing"), stream(base, "marks")
     for size_factor in SIZE_STEPS:
         try:
-            paper_img, paper = make_paper(paper_rng, size_factor, rtl=script in RTL, kind=values["page.paper.kind"])
+            paper_img, paper = make_paper(paper_rng, size_factor, rtl=script in RTL, kind=values["page.paper.kind"],
+                                          tint=values["page.paper.tint"], line_gap=values["page.paper.line_gap"])
             ink, writing = write_text(letter.lines, font_path, script, paper, pen, writer, writing_rng, marks_rng)
             break
         except LayoutOverflow:
@@ -243,17 +254,30 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None, 
         raise LayoutOverflow("letter does not fit on one page even at the smallest writing size")
     # felt tips soak into the paper more than a ballpoint does
     bleed_rng = stream(base, "bleed")
-    ink, bleed = bleed_ink(ink, bleed_rng, round(bleed_rng.uniform(0.6, 1.0), 3) if pen["type"] == "felt" else None)
+    amount = values["page.bleed.amount"] if bleed_rng.random() < values["page.bleed.p"] else 0.0
+    if pen["type"] == "felt":
+        amount = round(bleed_rng.uniform(0.6, 1.0), 3)
+    ink, bleed = bleed_ink(ink, bleed_rng, amount)
     page = paper_img.copy()
     page.alpha_composite(ink)
     page.putalpha(paper_img.getchannel("A"))
-    page, stains = add_stains(page, stream(base, "stains"))
-    page, edges = add_edges(page, stream(base, "edges"), [row["page_box"] for row in writing["rows"]])
+    page, stains = add_stains(page, stream(base, "stains"), values["page.stains.count"], values["page.stains.strength"])
+    edge_probs = {f: values[f"page.edges.{f}_p"] for f in EDGE_FEATURES}
+    page, edges = add_edges(page, stream(base, "edges"), [row["page_box"] for row in writing["rows"]], probs=edge_probs)
     paper["torn_edge"] = edges["torn_edge"]          # kept here too: older labels and evaluate.py read it
-    page, texture = add_texture(page, stream(base, "texture"))
-    page, wrinkles = add_wrinkles(page, stream(base, "wrinkles"))
-    page, folds_h, folds = add_folds(page, stream(base, "folds"))
-    photo, camera = photograph(page, stream(base, "photo"), folds_h, values["photo.clutter"])
+    texture_rng = stream(base, "texture")
+    aged = texture_rng.random() < values["page.texture.aged_p"]
+    page, texture = add_texture(page, texture_rng, values["page.texture.age"] if aged else 0.0)
+    page, wrinkles = add_wrinkles(page, stream(base, "wrinkles"), values["page.wrinkles.level"])
+    folds_rng = stream(base, "folds")
+    horizontal = folds_rng.random() < values["page.folds.horizontal_p"]
+    vertical = folds_rng.random() < values["page.folds.vertical_p"]
+    page, folds_h, folds = add_folds(page, folds_rng, horizontal, vertical)
+    photo_rng = stream(base, "photo")
+    opts = {k: values[f"photo.{k}"] for k in ("scale", "rotation", "keystone", "white_balance", "blur", "noise",
+                                              "jpeg_quality", "surface")}
+    opts["phone_shadow"] = photo_rng.random() < values["photo.phone_shadow_p"]
+    photo, camera = photograph(page, photo_rng, folds_h, values["photo.clutter"], opts)
     to_photo = np.array(camera.pop("page_to_photo"))
     def mapped(entry):
         return {**entry, "photo_quad": map_box(entry["page_box"], to_photo, photo.size)}

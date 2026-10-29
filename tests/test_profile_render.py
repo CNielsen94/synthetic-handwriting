@@ -59,3 +59,23 @@ def test_make_writer_keeps_its_keys():
         "mess", "slant", "sx", "sy", "weight", "spacing", "mirror_p", "retrace_p", "blob_p", "hand", "pen",
         "letterforms", "gap_mean", "gap_sd", "size_drift", "size_trend", "cap_scale", "bounce", "squeeze",
         "fix_p", "cross_style", "underline_p", "doodles", "signoff_p", "dry_rate", "dry_floor"}
+
+
+@needs_fonts
+def test_page_settings_reach_the_page():
+    _, meta = draw(2, settings={"page.stains.count": 2, "page.folds.horizontal_p": 0,
+                                "page.folds.vertical_p": 0, "page.wrinkles.level": "crumpled",
+                                "photo.surface": "cloth", "photo.rotation": 3.0, "photo.jpeg_quality": 60})
+    assert len(meta["stains"]) == 2
+    assert meta["folds"] == {"horizontal": 0, "vertical": 0}
+    assert meta["wrinkles"]["level"] == "crumpled"
+    assert meta["camera"]["background"] == "cloth"
+    assert meta["camera"]["rotation_deg"] == 3.0
+    assert meta["camera"]["jpeg_quality"] == 60
+
+
+@needs_fonts
+def test_camera_change_leaves_the_page_alone():
+    _, _, flat = draw(4, keep_page=True, settings={"photo.rotation": 0})
+    _, _, tilted = draw(4, keep_page=True, settings={"photo.rotation": 5})
+    assert np.array_equal(np.asarray(flat), np.asarray(tilted))
