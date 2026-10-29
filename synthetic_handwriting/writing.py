@@ -10,9 +10,8 @@ from PIL import Image, ImageFilter
 
 from . import marks
 from .fonts import MID_CHAR, RTL, SIZE_PROBES, WORD_LEVEL, char_script, covers, fallback_font
-from .letterforms import LetterSources, add_crossbar, sample_letterforms
+from .letterforms import LetterSources, add_crossbar
 from .pen.pen import draw as pen_draw
-from .pen.pen import sample_pen_writer
 from .pen.skeleton import strokes_for
 from .shaping import get_font
 
@@ -20,7 +19,6 @@ W, H = 1700, 2200          # page, roughly A4 at 200 dpi
 LEFT_MARGIN = 230
 BOTTOM_LIMIT = H - 90
 
-PEN_HAND_SHARE = 0.7
 
 # letters young children often write mirrored; the ground truth stays unmirrored
 MIRRORABLE = set("sSzZjJNdb2379")
@@ -47,42 +45,36 @@ def bilinear(src, u, v):
     return out * inside
 
 
-def make_writer(rng):
-    """One child's hand: fixed for the whole letter, so it reads as one person."""
-    return {
-        "mess": round(rng.uniform(0.2, 1.0), 3),
-        "slant": round(rng.uniform(-4, 4), 2),
-        "sx": round(rng.uniform(0.85, 1.2), 3),        # narrow or wide letters
-        "sy": round(rng.uniform(0.9, 1.1), 3),
-        "weight": round(rng.uniform(-0.8, 1.5), 3),    # light touch or pressing hard
-        "spacing": round(rng.uniform(0.92, 1.12), 3),
-        "mirror_p": rng.choice([0, 0, 0, 0.04, 0.1]),
-        "retrace_p": round(rng.uniform(0, 0.06), 3),
-        "blob_p": round(rng.uniform(0, 0.04), 3),
-        # most letters are drawn by the simulated pen; the rest by distorting font glyphs
-        "hand": "pen" if rng.random() < PEN_HAND_SHARE else "glyph",
-        "pen": sample_pen_writer(rng, rng.random()),
-        "letterforms": sample_letterforms(rng),
-        # spacing and size: some writers leave wide gaps, some barely any; letters
-        # grow or shrink along a row and down the page; the last word gets crammed in
-        "gap_mean": round(rng.uniform(1.0, 2.0), 3),
-        "gap_sd": round(rng.uniform(0.08, 0.4), 3),
-        "size_drift": round(rng.choice([0, 0.03, 0.06, 0.09]), 3),
-        "size_trend": round(rng.uniform(-0.12, 0.12), 3),
-        "cap_scale": round(rng.uniform(0.85, 1.2), 3),
-        "bounce": round(rng.uniform(0.5, 1.6), 3),
-        "squeeze": rng.choice([0, 0, 0.06, 0.12]),
-        # corrections made while writing, and marks that are not text
-        "fix_p": rng.choice([0, 0, 0.01, 0.025, 0.05]),
-        "cross_style": rng.choice(["strike", "double", "loops", "fill"]),
-        "underline_p": rng.choice([0, 0, 0, 0.015, 0.04]),
-        "doodles": rng.choices([0, 1, 2, 3, 5], weights=[50, 22, 14, 9, 5])[0],
-        "signoff_p": rng.choice([0, 0, 0.3]),
-        # how this writer's pen fades: how often it runs dry, and how faint it gets
-        # (mostly a little; now and then nearly gone, which is worth having too)
-        "dry_rate": rng.choice([0, 0.5, 1, 1, 2, 4]),
-        "dry_floor": rng.choices([0.7, 0.5, 0.3], weights=[5, 3, 1])[0],
+PEN_HAND_KEYS = ("wobble", "tremor", "overshoot", "nib", "speed_width", "pressure", "rounding",
+                 "attack", "release", "child_like")
+LETTERFORM_SPACING = ("gap_mean", "gap_sd", "size_drift", "size_trend", "cap_scale", "bounce", "squeeze")
+HABITS = ("fix_p", "cross_style", "underline_p", "doodles", "signoff_p")
+HAND_KEYS = ("mess", "slant", "sx", "sy", "weight", "spacing", "mirror_p", "retrace_p", "blob_p", "hand")
+
+
+def writer_from_settings(s):
+    """One child's hand from resolved settings: fixed for the whole letter, so it reads as one person."""
+    writer = {k: s["hand." + k] for k in HAND_KEYS}
+    writer["pen"] = {k: s["pen_hand." + k] for k in PEN_HAND_KEYS}
+    writer["letterforms"] = {
+        "mix": s["letterforms.mix"], "slip": s["letterforms.slip"],
+        "crossed": sorted(k[len("letterforms.cross_"):] for k in s if k.startswith("letterforms.cross_") and s[k]),
+        "big_lower_p": s["letterforms.big_lower_p"],
     }
+    writer.update({k: s["spacing." + k] for k in LETTERFORM_SPACING})
+    writer.update({k: s["habits." + k] for k in HABITS})
+    writer["dry_rate"], writer["dry_floor"] = s["pen.dry_rate"], s["pen.dry_floor"]
+    return writer
+
+
+def pen_from_settings(s):
+    return {"type": s["pen.kind"], "colour": tuple(s["pen.colour"])}
+
+
+def make_writer(rng):
+    """A random writer: every setting drawn at full variation from a seed taken from rng."""
+    from . import settings          # settings imports this module
+    return writer_from_settings(settings.resolve({}, 1.0, rng.getrandbits(64)))
 
 
 # writers made before these existed draw as they did
@@ -111,8 +103,8 @@ PEN_KINDS = {
 
 
 def choose_pen(rng):
-    kind = rng.choices(list(PEN_KINDS), weights=[k["share"] for k in PEN_KINDS.values()])[0]
-    return {"type": kind, "colour": rng.choice(PEN_KINDS[kind]["colours"])}
+    from . import settings
+    return pen_from_settings(settings.resolve({}, 1.0, rng.getrandbits(64)))
 
 
 def pen_kind(pen):
@@ -422,8 +414,10 @@ def pad_box(box, pad):
 
 # ---------------------------------------------------------------- the letter
 
-def write_text(lines, font_path, script, paper, pen, writer, rng):
-    """Draw the letter onto a transparent layer. Raises LayoutOverflow if it runs off the page."""
+def write_text(lines, font_path, script, paper, pen, writer, rng, marks_rng=None):
+    """Draw the letter onto a transparent layer. Raises LayoutOverflow if it runs off the page.
+    Doodles and the sign-off draw from marks_rng (default rng), so they leave the writing alone."""
+    marks_rng = rng if marks_rng is None else marks_rng
     gap, top = paper["line_gap"], paper["top"]
     kind = pen_kind(pen)
     text_height = gap * min(0.9, rng.uniform(0.6, 0.85) * kind.get("size", 1.0)) * SCRIPT_HEIGHT.get(script, 1.0)
@@ -721,12 +715,12 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
             chars += word_chars
             x += g
             g_prev = g
-        if r == last_row and not row["rtl"] and rng.random() < hand["signoff_p"]:
+        if r == last_row and not row["rtl"] and marks_rng.random() < hand["signoff_p"]:
             # a heart or star after the last word
-            k = rng.choice(["heart", "heart", "star", "smiley"])
-            strokes, w = marks.doodle_strokes(k, max(xh * rng.uniform(1.2, 1.8), 14 * hand["pen"]["nib"] * base_size / 100), rng)
+            k = marks_rng.choice(["heart", "heart", "star", "smiley"])
+            strokes, w = marks.doodle_strokes(k, max(xh * marks_rng.uniform(1.2, 1.8), 14 * hand["pen"]["nib"] * base_size / 100), marks_rng)
             mb = marks.draw_strokes(layer, strokes, x + space * 0.8, base_at(x) - xh * 1.4, base_size,
-                                    hand["pen"], ink_now(), rng, grain)
+                                    hand["pen"], ink_now(), marks_rng, grain)
             if mb:
                 box = union(box, mb)
                 row_marks.append({"kind": k, "line": r, "page_box": pad_box(mb, 2)})
@@ -738,7 +732,7 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
     # doodles in the free space around the writing
     if hand["doodles"]:
         page_marks += marks.place_doodles(layer, hand["doodles"], [rb["page_box"] for rb in row_boxes], base_size,
-                                          hand["pen"], ink_now(), rng, grain)
+                                          hand["pen"], ink_now(), marks_rng, grain)
     layer = layer.filter(ImageFilter.GaussianBlur(kind["blur"]))
     return layer, {"font_size": base_size, "x_height": round(xh, 1), "lines_used": len(rows),
                    "mirrored_chars": mirrored, "rows": row_boxes, "corrections": corrections, "marks": page_marks,

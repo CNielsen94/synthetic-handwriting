@@ -1,6 +1,6 @@
 """Render a parsed letter as a phone photo of a handwritten page.
 
-Every random choice comes from the rng passed in, so a seed reproduces an image
+Every random choice comes from the rng passed in (as one seed), so a seed reproduces an image
 exactly. Each stage returns what it chose; render_letter() collects that as metadata.
 """
 import io
@@ -10,23 +10,26 @@ import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from .fonts import RTL, choose_font, dominant_script, load_registry
+from .fonts import RTL, choose_font, covers, dominant_script, load_registry
 from .letterforms import donor_fonts
 from . import scene
 from .pen.skeleton import pen_ok
+from .profiles import load_profiles, profile_specs
+from .settings import parse_spec, resolve, stream
 from .wear import add_edges, add_folds, add_stains, add_texture, add_wrinkles, bleed_ink
-from .writing import H, LEFT_MARGIN, W, LayoutOverflow, bilinear, choose_pen, make_writer, write_text
+from .writing import H, LEFT_MARGIN, W, LayoutOverflow, bilinear, pen_from_settings, write_text, writer_from_settings
 
 SIZE_STEPS = [1.0, 0.85, 0.72, 0.6]   # narrower ruling and smaller writing until the letter fits
 
 
 # ---------------------------------------------------------------- page
 
-def make_paper(rng, scale=1.0, rtl=False):
+def make_paper(rng, scale=1.0, rtl=False, kind=None):
     """Blank sheet as RGBA; alpha holds the sheet's outline (wear.add_edges tears it).
     scale < 1 gives narrower ruling, for letters that need more lines.
-    rtl puts the margin line on the right, as in Arabic and Hebrew notebooks."""
-    kind = rng.choices(["lined", "squared", "plain"], weights=[5, 3, 2])[0]
+    rtl puts the margin line on the right, as in Arabic and Hebrew notebooks.
+    kind forces the ruling; the other paper settings arrive with the wear stages."""
+    kind = kind or rng.choices(["lined", "squared", "plain"], weights=[5, 3, 2])[0]
     tint = rng.choice([(246, 241, 228), (250, 249, 244), (240, 236, 222), (236, 240, 246)])
     paper = Image.new("RGB", (W, H), tint)
     d = ImageDraw.Draw(paper)
@@ -186,47 +189,71 @@ def map_box(box, matrix, size):
 
 # ---------------------------------------------------------------- all together
 
-def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None, clutter=False):
+def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None, clutter=False,
+                  profile=None, settings=None, variation=None, profiles=None):
     """letter: markup.Letter. Returns (PIL image, render metadata).
-    hand forces "pen" or "glyph", font forces a font file name; both default to
-    a random choice. keep_page also returns the flat page (see lines.py). clutter puts
-    a few objects (pencils, pens, a mug...) on the table around the sheet."""
-    all_text = "".join(c for line in letter.lines for w in line for c, _ in w["chars"])
-    if font:
-        font_path, script = os.path.join(font_dir, font), dominant_script(all_text)
-        handwriting = load_registry(font_dir)[font]["handwriting"]
-    else:
-        font_path, script, handwriting = choose_font(all_text, font_dir, rng)
-    pen = choose_pen(rng)
-    writer = make_writer(rng)
+    rng supplies one seed; every stage then draws from its own stream of it, so
+    changing one setting leaves the other stages' draws alone. profile names a
+    writer profile (None draws everything at random), settings is {name: value}
+    on top of it, variation overrides the profile's. hand forces "pen" or "glyph",
+    font a font file name, clutter puts a few objects on the table around the sheet;
+    all three are fixed settings. keep_page also returns the flat page (see lines.py)."""
+    base = rng.getrandbits(64)
+    profiles = load_profiles() if profiles is None else profiles
+    specs, profile_variation = profile_specs(profile, profiles)
+    specs = dict(specs)
     if hand:
-        writer["hand"] = hand
+        specs["hand.hand"] = parse_spec("hand.hand", hand)
+    if font:
+        specs["font.name"] = parse_spec("font.name", font)
+    if clutter:
+        specs["photo.clutter"] = parse_spec("photo.clutter", True)
+    for name, value in (settings or {}).items():
+        specs[name] = parse_spec(name, value)
+    var = variation if variation is not None else profile_variation if profile_variation is not None else 1.0
+    values = resolve(specs, var, base)
+    label = {"name": profile or "random", "variation": var, "settings": values}
+
+    all_text = "".join(c for line in letter.lines for w in line for c, _ in w["chars"])
+    named = values["font.name"]
+    if named != "auto" and covers(os.path.join(font_dir, named), all_text):
+        font_path, script = os.path.join(font_dir, named), dominant_script(all_text)
+        handwriting = load_registry(font_dir)[named]["handwriting"]
+    else:
+        if named != "auto":
+            label["font_fallback"] = named
+        font_path, script, handwriting = choose_font(all_text, font_dir, stream(base, "font"))
+    pen = pen_from_settings(values)
+    writer = writer_from_settings(values)
     if not pen_ok(font_path):
         writer["hand"] = "glyph"
     # letters this writer borrows from other fonts of the same script
-    writer["donors"] = ([os.path.basename(d) for d in donor_fonts(font_path, script, rng, writer["hand"] == "pen")]
+    writer["donors"] = ([os.path.basename(d) for d in donor_fonts(font_path, script, stream(base, "donors"),
+                                                                  writer["hand"] == "pen")]
                         if writer["letterforms"]["mix"] else [])
+    paper_rng, writing_rng, marks_rng = stream(base, "paper"), stream(base, "writing"), stream(base, "marks")
     for size_factor in SIZE_STEPS:
         try:
-            paper_img, paper = make_paper(rng, size_factor, rtl=script in RTL)
-            ink, writing = write_text(letter.lines, font_path, script, paper, pen, writer, rng)
+            paper_img, paper = make_paper(paper_rng, size_factor, rtl=script in RTL, kind=values["page.paper.kind"])
+            ink, writing = write_text(letter.lines, font_path, script, paper, pen, writer, writing_rng, marks_rng)
             break
         except LayoutOverflow:
             continue
     else:
         raise LayoutOverflow("letter does not fit on one page even at the smallest writing size")
     # felt tips soak into the paper more than a ballpoint does
-    ink, bleed = bleed_ink(ink, rng, round(rng.uniform(0.6, 1.0), 3) if pen["type"] == "felt" else None)
+    bleed_rng = stream(base, "bleed")
+    ink, bleed = bleed_ink(ink, bleed_rng, round(bleed_rng.uniform(0.6, 1.0), 3) if pen["type"] == "felt" else None)
     page = paper_img.copy()
     page.alpha_composite(ink)
     page.putalpha(paper_img.getchannel("A"))
-    page, stains = add_stains(page, rng)
-    page, edges = add_edges(page, rng, [row["page_box"] for row in writing["rows"]])
+    page, stains = add_stains(page, stream(base, "stains"))
+    page, edges = add_edges(page, stream(base, "edges"), [row["page_box"] for row in writing["rows"]])
     paper["torn_edge"] = edges["torn_edge"]          # kept here too: older labels and evaluate.py read it
-    page, texture = add_texture(page, rng)
-    page, wrinkles = add_wrinkles(page, rng)
-    page, folds_h, folds = add_folds(page, rng)
-    photo, camera = photograph(page, rng, folds_h, clutter)
+    page, texture = add_texture(page, stream(base, "texture"))
+    page, wrinkles = add_wrinkles(page, stream(base, "wrinkles"))
+    page, folds_h, folds = add_folds(page, stream(base, "folds"))
+    photo, camera = photograph(page, stream(base, "photo"), folds_h, values["photo.clutter"])
     to_photo = np.array(camera.pop("page_to_photo"))
     def mapped(entry):
         return {**entry, "photo_quad": map_box(entry["page_box"], to_photo, photo.size)}
@@ -240,7 +267,7 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None, 
         "hand": writer["hand"], "pen_writer": writer["pen"] if writer["hand"] == "pen" else None,
         "script": script, "size_factor": size_factor,
         "paper": paper, "pen": pen, "writer": writer, **writing,
-        "stains": stains, "edges": edges, "texture": texture, "ink_bleed": bleed, "wrinkles": wrinkles, "folds": folds, "camera": camera, "lines": lines,
+        "profile": label, "stains": stains, "edges": edges, "texture": texture, "ink_bleed": bleed, "wrinkles": wrinkles, "folds": folds, "camera": camera, "lines": lines,
     }
     if keep_page:
         return photo, meta, page          # page: after wear (stains, edges, texture, wrinkles, folds), before the camera
