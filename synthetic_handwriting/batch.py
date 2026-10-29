@@ -30,7 +30,7 @@ from .markup import parse
 from .profiles import load_profiles, parse_mix, parse_settings, plan_page, profile_specs
 from .lines import crop_flat, crop_photo
 from .render import render_letter
-from .settings import SettingsError
+from .settings import SettingsError, parse_spec
 from .writing import LayoutOverflow
 
 RESERVED = {"id", "text", "language", "profile", "settings"}
@@ -56,6 +56,7 @@ def render_one(job):
         if not isinstance(text, str) or not text.strip():
             raise ValueError("record has no text")
         letter = parse(text)
+        # record-level profile/settings are data, so their errors stay per-row (caught below)
         plan = plan_page(seed, plan_args["profiles"], plan_args["profile"], plan_args["mix"], record,
                          plan_args["overrides"], plan_args["variation"])
         # the merged specs are plain spec dicts, which render_letter's settings accepts as they are
@@ -126,7 +127,13 @@ def run(input_path, out_dir, font_dir="fonts", variants=1, workers=None, seed=0,
     profiles = load_profiles(profiles_dirs)
     parsed_mix = parse_mix(mix, profiles) if mix is not None else None
     if parsed_mix is not None and random_share is not None:
+        if isinstance(random_share, bool) or not isinstance(random_share, (int, float)) or not 0 <= random_share <= 1:
+            raise SettingsError(f"--random-share must be from 0 to 1, got {random_share!r}")
         parsed_mix["random_share"] = random_share
+    if variation is not None and (isinstance(variation, bool) or not isinstance(variation, (int, float)) or variation < 0):
+        raise SettingsError(f"--variation must be a number of at least 0, got {variation!r}")
+    for key, value in (overrides or {}).items():
+        parse_spec(key, value)      # a bad --set name or value fails once, here, not once per page
     named = [profile] if profile is not None else [e["profile"] for e in parsed_mix["entries"]] if parsed_mix else []
     for name in named:
         profile_specs(name, profiles)       # a broken profile file fails here, before any page renders

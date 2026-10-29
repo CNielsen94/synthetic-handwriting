@@ -147,3 +147,18 @@ def test_unknown_profile_in_mix_fails_before_rendering(tmp_path):
         batch.run(src, str(out), FONTS, workers=1, mix="nobody:100")
     images = out / "images"
     assert not images.exists() or not list(images.iterdir())
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"mix": "default:100", "random_share": 2},
+    {"overrides": {"hand.mesy": 1}},
+    {"variation": -1},
+])
+def test_bad_run_arguments_fail_before_rendering(tmp_path, kwargs):
+    from synthetic_handwriting.settings import SettingsError
+    src = _records(tmp_path, [{"id": "u", "text": "Dear Grandma"}])
+    out = tmp_path / "out"
+    with pytest.raises(SettingsError):
+        batch.run(src, str(out), FONTS, workers=1, **kwargs)
+    images = out / "images"
+    assert not images.exists() or not list(images.iterdir())
