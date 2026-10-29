@@ -83,7 +83,7 @@ def render_one(job):
             crop_flat(page, line["page_box"]).save(flat)
             crop_photo(image, line["photo_quad"]).save(photo)
             line_rows.append({"id": record["id"], "variant": variant, "line": k, "text": line["text"],
-                              "flat": flat, "photo": photo, "language": record.get("language"),
+                              "text_with_deletions": line["text_with_deletions"], "flat": flat, "photo": photo, "language": record.get("language"),
                               "hand": meta["hand"]})
         # this item's own index, written before the label so a finished item always has it
         with open(sidecar + ".tmp", "w", encoding="utf-8") as fh:

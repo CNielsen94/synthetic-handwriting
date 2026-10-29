@@ -46,7 +46,10 @@ def test_boxes_hold_all_their_ink_and_stay_near_their_line():
             x0, y0, x1, y1 = row["page_box"]
             inside[y0:y1, x0:x1] = True
             assert y1 - y0 < 1.3 * 88, "a box much taller than the line gap takes in its neighbours"
-        assert (alpha & ~inside).sum() == 0, f"seed {seed}: ink outside every line box"
+        for m in meta["marks"]:                          # doodles lie outside the lines, in boxes of their own
+            x0, y0, x1, y1 = m["page_box"]
+            inside[y0:y1, x0:x1] = True
+        assert (alpha & ~inside).sum() == 0, f"seed {seed}: ink outside every line and mark box"
 
 
 def test_rows_carry_their_baseline_and_x_height():

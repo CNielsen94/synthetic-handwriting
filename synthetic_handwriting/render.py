@@ -215,7 +215,8 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None, 
             continue
     else:
         raise LayoutOverflow("letter does not fit on one page even at the smallest writing size")
-    ink, bleed = bleed_ink(ink, rng)
+    # felt tips soak into the paper more than a ballpoint does
+    ink, bleed = bleed_ink(ink, rng, round(rng.uniform(0.6, 1.0), 3) if pen["type"] == "felt" else None)
     page = paper_img.copy()
     page.alpha_composite(ink)
     page.putalpha(paper_img.getchannel("A"))
@@ -227,9 +228,13 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None, 
     page, folds_h, folds = add_folds(page, rng)
     photo, camera = photograph(page, rng, folds_h, clutter)
     to_photo = np.array(camera.pop("page_to_photo"))
-    lines = [{"text": row["text"], "page_box": row["page_box"], "baseline": row["baseline"],
-              "photo_quad": map_box(row["page_box"], to_photo, photo.size)}
+    def mapped(entry):
+        return {**entry, "photo_quad": map_box(entry["page_box"], to_photo, photo.size)}
+    lines = [{"text": row["text"], "text_with_deletions": row["text_with_deletions"], "page_box": row["page_box"],
+              "baseline": row["baseline"], "photo_quad": map_box(row["page_box"], to_photo, photo.size),
+              "words": [mapped(w) for w in row["words"]], "chars": [mapped(c) for c in row["chars"]]}
              for row in writing.pop("rows")]
+    writing["marks"] = [mapped(m) for m in writing["marks"]]
     meta = {
         "font": font_path.split("/")[-1], "font_is_handwriting": handwriting,
         "hand": writer["hand"], "pen_writer": writer["pen"] if writer["hand"] == "pen" else None,
