@@ -109,3 +109,41 @@ def test_same_seed_same_image(tmp_path):
     a = (tmp_path / "o1" / "images" / "x_0.jpg").read_bytes()
     b = (tmp_path / "o2" / "images" / "x_0.jpg").read_bytes()
     assert a == b
+
+
+def _records(tmp_path, records):
+    src = tmp_path / "in.jsonl"
+    src.write_text("\n".join(json.dumps(r) for r in records))
+    return str(src)
+
+
+def test_batch_with_inline_mix_labels_each_page(tmp_path):
+    src = _records(tmp_path, [{"id": f"m{i}", "text": "Dear Grandma"} for i in range(6)])
+    out = tmp_path / "out"
+    counts = batch.run(src, str(out), FONTS, workers=2, seed="mix", mix="default:50,default:50", random_share=0.5)
+    assert counts["ok"] == 6
+    for i in range(6):
+        prof = json.loads((out / "labels" / f"m{i}_0.json").read_text())["render"]["profile"]
+        assert prof["name"] in {"default", "random"}
+        assert "entry" in prof
+
+
+def test_record_profile_wins_over_the_mix(tmp_path):
+    src = _records(tmp_path, [{"id": "r", "text": "Dear Grandma", "profile": "default",
+                               "settings": {"pen.kind": "marker"}}])
+    out = tmp_path / "out"
+    batch.run(src, str(out), FONTS, workers=1, seed="r", mix="default:100")
+    label = json.loads((out / "labels" / "r_0.json").read_text())
+    assert label["render"]["profile"]["settings"]["pen.kind"] == "marker"
+    assert label["render"]["profile"]["name"] == "default"
+    assert label["labels"] == {}
+
+
+def test_unknown_profile_in_mix_fails_before_rendering(tmp_path):
+    from synthetic_handwriting.settings import SettingsError
+    src = _records(tmp_path, [{"id": "u", "text": "Dear Grandma"}])
+    out = tmp_path / "out"
+    with pytest.raises(SettingsError):
+        batch.run(src, str(out), FONTS, workers=1, mix="nobody:100")
+    images = out / "images"
+    assert not images.exists() or not list(images.iterdir())

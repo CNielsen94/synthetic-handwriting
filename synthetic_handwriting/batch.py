@@ -27,11 +27,13 @@ from multiprocessing import Pool
 
 from .fonts import UnsupportedText
 from .markup import parse
+from .profiles import load_profiles, parse_mix, parse_settings, plan_page, profile_specs
 from .lines import crop_flat, crop_photo
 from .render import render_letter
+from .settings import SettingsError
 from .writing import LayoutOverflow
 
-RESERVED = {"id", "text", "language"}
+RESERVED = {"id", "text", "language", "profile", "settings"}
 
 
 def safe_id(s):
@@ -39,7 +41,7 @@ def safe_id(s):
 
 
 def render_one(job):
-    record, variant, out_dir, font_dir, base_seed, overwrite, lines_dir, clutter = job
+    record, variant, out_dir, font_dir, base_seed, overwrite, lines_dir, clutter, plan_args = job
     rid = safe_id(record["id"])
     stem = f"{rid}_{variant}"
     image_rel, label_rel = f"images/{stem}.jpg", f"labels/{stem}.json"
@@ -54,9 +56,15 @@ def render_one(job):
         if not isinstance(text, str) or not text.strip():
             raise ValueError("record has no text")
         letter = parse(text)
-        rendered = render_letter(letter, font_dir, random.Random(seed), keep_page=bool(lines_dir), clutter=clutter)
+        plan = plan_page(seed, plan_args["profiles"], plan_args["profile"], plan_args["mix"], record,
+                         plan_args["overrides"], plan_args["variation"])
+        # the merged specs are plain spec dicts, which render_letter's settings accepts as they are
+        rendered = render_letter(letter, font_dir, random.Random(seed), keep_page=bool(lines_dir), clutter=clutter,
+                                 settings=plan["specs"], variation=plan["variation"], profiles=plan_args["profiles"])
         image, meta = rendered[0], rendered[1]
-    except (UnsupportedText, LayoutOverflow, ValueError) as e:
+        meta["profile"]["name"] = plan["profile"]
+        meta["profile"]["entry"] = plan["entry"]
+    except (SettingsError, UnsupportedText, LayoutOverflow, ValueError) as e:
         return {**row, "image": None, "label": None, "status": "error", "error": str(e)}
     image.save(os.path.join(out_dir, image_rel), quality=95)
     label = {
@@ -84,7 +92,7 @@ def render_one(job):
             crop_photo(image, line["photo_quad"]).save(photo)
             line_rows.append({"id": record["id"], "variant": variant, "line": k, "text": line["text"],
                               "text_with_deletions": line["text_with_deletions"], "flat": flat, "photo": photo, "language": record.get("language"),
-                              "hand": meta["hand"]})
+                              "hand": meta["hand"], "profile": meta["profile"]["name"]})
         # this item's own index, written before the label so a finished item always has it
         with open(sidecar + ".tmp", "w", encoding="utf-8") as fh:
             fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in line_rows)
@@ -110,13 +118,26 @@ def read_records(path):
 
 
 def run(input_path, out_dir, font_dir="fonts", variants=1, workers=None, seed=0, overwrite=False, lines_dir=None,
-        clutter=False):
+        clutter=False, profile=None, mix=None, variation=None, random_share=None, profiles_dirs=(), overrides=None):
+    if profile is not None and mix is not None:
+        raise SettingsError("--profile and --mix cannot be used together")
+    if random_share is not None and mix is None:
+        raise SettingsError("--random-share applies only with --mix")
+    profiles = load_profiles(profiles_dirs)
+    parsed_mix = parse_mix(mix, profiles) if mix is not None else None
+    if parsed_mix is not None and random_share is not None:
+        parsed_mix["random_share"] = random_share
+    named = [profile] if profile is not None else [e["profile"] for e in parsed_mix["entries"]] if parsed_mix else []
+    for name in named:
+        profile_specs(name, profiles)       # a broken profile file fails here, before any page renders
+    plan_args = {"profiles": profiles, "profile": profile, "mix": parsed_mix, "variation": variation,
+                 "overrides": overrides}
     records = read_records(input_path)
     os.makedirs(os.path.join(out_dir, "images"), exist_ok=True)
     os.makedirs(os.path.join(out_dir, "labels"), exist_ok=True)
     if lines_dir:
         os.makedirs(lines_dir, exist_ok=True)
-    jobs = [(r, k, out_dir, font_dir, seed, overwrite, lines_dir, clutter) for r in records for k in range(variants)]
+    jobs = [(r, k, out_dir, font_dir, seed, overwrite, lines_dir, clutter, plan_args) for r in records for k in range(variants)]
     workers = workers or max(1, (os.cpu_count() or 2) - 1)
     counts = {"ok": 0, "skipped": 0, "error": 0}
     t0 = time.time()
@@ -158,8 +179,19 @@ def main(argv=None):
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--clutter", action="store_true", help="put pencils, pens, a mug... on the table around the sheet")
     ap.add_argument("--lines", help="also export every line as a flat and a photo crop, with lines.jsonl, here")
+    ap.add_argument("--profile", help="render every page with this writer profile")
+    ap.add_argument("--mix", help="a mix of profiles: a JSON file, or inline like 'a:30,b:70' (not with --profile)")
+    ap.add_argument("--variation", type=float, help="how far each page strays from its profile")
+    ap.add_argument("--random-share", type=float, help="share of pages drawn with no profile (with --mix)")
+    ap.add_argument("--profiles-dir", action="append", default=[], help="extra folder of profile files (repeatable)")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="fix a setting for every page (repeatable)")
     a = ap.parse_args(argv)
-    counts = run(a.input, a.out_dir, a.fonts, a.variants, a.workers, a.seed, a.overwrite, a.lines, a.clutter)
+    try:
+        counts = run(a.input, a.out_dir, a.fonts, a.variants, a.workers, a.seed, a.overwrite, a.lines, a.clutter,
+                     a.profile, a.mix, a.variation, a.random_share, a.profiles_dir, parse_settings(a.set))
+    except SettingsError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     return 1 if counts["error"] else 0
 
 
