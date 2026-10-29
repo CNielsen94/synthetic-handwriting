@@ -200,14 +200,15 @@ def map_box(box, matrix, size):
 # ---------------------------------------------------------------- all together
 
 def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None, clutter=False,
-                  profile=None, settings=None, variation=None, profiles=None):
+                  profile=None, settings=None, variation=None, profiles=None, camera=True):
     """letter: markup.Letter. Returns (PIL image, render metadata).
     rng supplies one seed; every stage then draws from its own stream of it, so
     changing one setting leaves the other stages' draws alone. profile names a
     writer profile (None draws everything at random), settings is {name: value}
     on top of it, variation overrides the profile's. hand forces "pen" or "glyph",
     font a font file name, clutter puts a few objects on the table around the sheet;
-    all three are fixed settings. keep_page also returns the flat page (see lines.py)."""
+    all three are fixed settings. keep_page also returns the flat page (see lines.py).
+    camera=False skips the photograph and returns the flat page as an RGB image (keep_page is ignored)."""
     base = rng.getrandbits(64)
     profiles = load_profiles() if profiles is None else profiles
     specs, profile_variation = profile_specs(profile, profiles)
@@ -274,6 +275,19 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None, 
     vertical = folds_rng.random() < values["page.folds.vertical_p"]
     page, folds_h, folds = add_folds(page, folds_rng, horizontal, vertical)
     photo_rng = stream(base, "photo")
+    if not camera:
+        flat = Image.new("RGB", page.size, (255, 255, 255))
+        flat.paste(page, mask=page.getchannel("A"))
+        rows = writing.pop("rows")
+        meta = {
+            "font": font_path.split("/")[-1], "font_is_handwriting": handwriting,
+            "hand": writer["hand"], "pen_writer": writer["pen"] if writer["hand"] == "pen" else None,
+            "script": script, "size_factor": size_factor,
+            "paper": paper, "pen": pen, "writer": writer, **writing,
+            "profile": label, "stains": stains, "edges": edges, "texture": texture, "ink_bleed": bleed,
+            "wrinkles": wrinkles, "folds": folds, "camera": None, "lines": rows,
+        }
+        return flat, meta
     opts = {k: values[f"photo.{k}"] for k in ("scale", "rotation", "keystone", "white_balance", "blur", "noise",
                                               "jpeg_quality", "surface")}
     opts["phone_shadow"] = photo_rng.random() < values["photo.phone_shadow_p"]
