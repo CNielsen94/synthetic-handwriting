@@ -44,8 +44,8 @@ def _flower(rng):
     strokes = [_arc(0.5, 0.36, 0.09, 0.09, 0, 2 * math.pi, 24)]
     for k in range(n):
         a = 2 * math.pi * k / n
-        cx, cy = 0.5 + 0.2 * math.cos(a), 0.36 + 0.2 * math.sin(a)
-        petal = _arc(0, 0, 0.12, 0.07, 0, 2 * math.pi, 24)
+        cx, cy = 0.5 + 0.24 * math.cos(a), 0.36 + 0.24 * math.sin(a)
+        petal = _arc(0, 0, 0.16, 0.09, 0, 2 * math.pi, 24)
         rot = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
         strokes.append(petal @ rot.T + [cx, cy])
     strokes.append(np.array([[0.5, 0.6], [0.48, 0.8], [0.5, 1.0]]))
@@ -76,28 +76,32 @@ def _arrow(rng):
 
 
 def _cloud(rng):
-    bumps = rng.choice([3, 4, 5])
-    pts = []
-    for k in range(bumps):
-        cx = 0.15 + 0.7 * k / max(1, bumps - 1)
-        pts.append(_arc(cx, 0.45, 0.7 / bumps, 0.22, math.pi, 2 * math.pi, 16))
-    pts.append(_arc(0.5, 0.5, 0.5, 0.18, 0.1, math.pi - 0.1, 30)[::-1])
-    return [np.vstack(pts)]
+    """Scalloped outline: round bumps meeting in inward cusps, flatter underneath."""
+    n = rng.choice([5, 6, 7])
+    t = np.linspace(0, 2 * math.pi, 240)
+    bump = np.abs(np.sin(n * t / 2))
+    r = 1 + 0.38 * bump
+    x = 0.5 + 0.34 * r * np.cos(t)
+    y = 0.55 + 0.24 * r * np.sin(t) * np.where(np.sin(t) > 0, 0.75, 1.0)
+    return [np.stack([x, y], axis=1)]
 
 
 def _tree(rng):
-    tiers = rng.choice([2, 3])
-    pts = [(0.5, 0.0)]
+    """A fir: stacked zigzag tiers, widest at the bottom, and a trunk."""
+    tiers = rng.choice([2, 3, 3, 4])
+    right = [(0.5, 0.0)]
     for k in range(tiers):
-        y = (k + 1) / tiers * 0.8
-        w = 0.15 + 0.35 * (k + 1) / tiers
-        pts += [(0.5 + w, y), (0.5 + w * 0.4, y)] if k < tiers - 1 else [(0.5 + w, y)]
-    right = np.array(pts)
+        y = 0.82 * (k + 1) / tiers
+        w = 0.48 * (k + 1) / tiers
+        right.append((0.5 + w, y))
+        if k < tiers - 1:
+            right.append((0.5 + w * 0.45, y))
+    right = np.array(right)
     left = right[::-1].copy()
     left[:, 0] = 1 - left[:, 0]
-    outline = np.vstack([right, left[1:]])
-    trunk = np.array([[0.45, 0.8], [0.45, 1.0], [0.55, 1.0], [0.55, 0.8]])
-    return [outline, trunk]
+    outline = np.vstack([right, left])
+    trunk = np.array([[0.43, 0.82], [0.43, 1.0], [0.57, 1.0], [0.57, 0.82]])
+    return [outline, np.array([[0.02, 0.82], [0.98, 0.82]]), trunk]
 
 
 def _check(rng):
@@ -106,9 +110,11 @@ def _check(rng):
 
 def _squiggle(rng):
     """Loops a writer makes to get a pen going."""
-    t = np.linspace(0, rng.uniform(4, 8) * 2 * math.pi, 220)
-    x = t / t[-1] * 0.8 + 0.1 + 0.1 * np.cos(t)
-    y = 0.5 + 0.35 * np.sin(t)
+    t = np.linspace(0, rng.uniform(3, 6) * 2 * math.pi, 220)
+    # the hand speeds up and slows down: uneven loop spacing and height
+    drift = np.cumsum(np.random.default_rng(rng.randint(0, 2**31)).uniform(0.4, 1.6, len(t)))
+    x = drift / drift[-1] * 0.8 + 0.1 + 0.1 * np.cos(t)
+    y = 0.5 + 0.35 * np.sin(t) * (1 + 0.25 * np.sin(t / rng.uniform(3, 6)))
     return [np.stack([x, y], axis=1)]
 
 
@@ -120,7 +126,7 @@ def _dots(rng):
 DOODLES = {
     "heart": (_heart, 1.0, 25), "star": (_star, 1.0, 18), "smiley": (_smiley, 1.0, 14),
     "flower": (_flower, 0.75, 10), "sun": (_sun, 1.0, 8), "spiral": (_spiral, 1.0, 6),
-    "arrow": (_arrow, 2.0, 6), "cloud": (_cloud, 1.8, 5), "tree": (_tree, 0.8, 6),
+    "arrow": (_arrow, 2.0, 6), "cloud": (_cloud, 1.5, 5), "tree": (_tree, 0.75, 6),
     "check": (_check, 1.0, 4), "squiggle": (_squiggle, 2.5, 6), "dots": (_dots, 1.0, 4),
 }
 
@@ -177,9 +183,14 @@ def doodle_strokes(kind, side, rng):
     make, aspect, _ = DOODLES[kind]
     w, h = side * aspect, side
     out = []
+    nr = np.random.default_rng(rng.randint(0, 2**31))
     for s in make(rng):
         s = np.asarray(s, np.float64) * [w, h]
-        out.append(s + np.random.default_rng(rng.randint(0, 2**31)).normal(0, side * 0.01, s.shape))
+        # a slow drift along the stroke, not per-point noise (which looks scratchy)
+        knots = nr.normal(0, side * 0.02, (max(2, len(s) // 25 + 2), 2))
+        u = np.linspace(0, len(knots) - 1, len(s))
+        drift = np.stack([np.interp(u, np.arange(len(knots)), knots[:, k]) for k in (0, 1)], axis=1)
+        out.append(s + drift)
     return out, w
 
 
@@ -196,7 +207,8 @@ def place_doodles(layer, n, taken, size, pen_writer, ink, rng, grain=None, bound
     placed, taken = [], list(taken)
     for _ in range(n):
         kind = rng.choices(list(DOODLES), weights=[v[2] for v in DOODLES.values()])[0]
-        side = size * rng.uniform(0.6, 1.8)
+        # never so small that the nib fills it in
+        side = max(size * rng.uniform(0.6, 1.8), 14 * pen_writer["nib"] * size / 100)
         strokes, w = doodle_strokes(kind, side, rng)
         for _try in range(40):
             x, y = rng.uniform(x_lo, x_hi - w), rng.uniform(y_lo, y_hi - side)
@@ -207,5 +219,7 @@ def place_doodles(layer, n, taken, size, pen_writer, ink, rng, grain=None, bound
         box = draw_strokes(layer, strokes, x, y, size, pen_writer, ink, rng, grain)
         if box:
             taken.append(box)
-            placed.append({"kind": kind, "page_box": list(box)})
+            # padded: the ink layer is softened afterwards
+            placed.append({"kind": kind, "page_box": [max(0, box[0] - 2), max(0, box[1] - 2),
+                                                      min(W, box[2] + 2), min(H, box[3] + 2)]})
     return placed

@@ -6,7 +6,7 @@ import os
 import unicodedata
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter
 
 from . import marks
 from .fonts import MID_CHAR, RTL, SIZE_PROBES, WORD_LEVEL, char_script, covers, fallback_font
@@ -65,7 +65,7 @@ def make_writer(rng):
         "letterforms": sample_letterforms(rng),
         # spacing and size: some writers leave wide gaps, some barely any; letters
         # grow or shrink along a row and down the page; the last word gets crammed in
-        "gap_mean": round(rng.uniform(0.8, 2.0), 3),
+        "gap_mean": round(rng.uniform(1.0, 2.0), 3),
         "gap_sd": round(rng.uniform(0.08, 0.4), 3),
         "size_drift": round(rng.choice([0, 0.03, 0.06, 0.09]), 3),
         "size_trend": round(rng.uniform(-0.12, 0.12), 3),
@@ -78,27 +78,33 @@ def make_writer(rng):
         "underline_p": rng.choice([0, 0, 0, 0.015, 0.04]),
         "doodles": rng.choices([0, 1, 2, 3, 5], weights=[50, 22, 14, 9, 5])[0],
         "signoff_p": rng.choice([0, 0, 0.3]),
+        # how this writer's pen fades: how often it runs dry, and how faint it gets
+        # (mostly a little; now and then nearly gone, which is worth having too)
+        "dry_rate": rng.choice([0, 0.5, 1, 1, 2, 4]),
+        "dry_floor": rng.choices([0.7, 0.5, 0.3], weights=[5, 3, 1])[0],
     }
 
 
 # writers made before these existed draw as they did
 HAND_DEFAULTS = {"gap_mean": 1.45, "gap_sd": 0.2, "size_drift": 0, "size_trend": 0, "cap_scale": 1.0, "bounce": 1.0,
-                 "squeeze": 0, "fix_p": 0, "cross_style": None, "underline_p": 0, "doodles": 0, "signoff_p": 0}
+                 "squeeze": 0, "fix_p": 0, "cross_style": None, "underline_p": 0, "doodles": 0, "signoff_p": 0,
+                 "dry_rate": 1, "dry_floor": 0.5}
 
 # what the writer holds: share of letters, nib width (pen hand) and weight (glyph hand)
-# relative to a ballpoint, opacity range, final softening, how often it runs dry, colours
+# relative to a ballpoint, opacity range, final softening, how often it runs dry, colours,
+# and how much bigger people write with it (a thick pen makes small writing illegible)
 PEN_KINDS = {
-    "ballpoint": {"share": 34, "nib": 1.0, "weight": 0.0, "opacity": (0.75, 1.0), "blur": 0.7, "dry": 0.004,
+    "ballpoint": {"share": 34, "nib": 1.0, "weight": 0.0, "opacity": (0.75, 1.0), "blur": 0.7, "dry": 0.0012,
                   "colours": [(28, 40, 110), (20, 20, 25), (60, 30, 120), (150, 30, 40), (20, 90, 50)]},
-    "gel": {"share": 14, "nib": 1.1, "weight": 0.3, "opacity": (0.92, 1.0), "blur": 0.6, "dry": 0.002,
+    "gel": {"share": 14, "nib": 1.1, "weight": 0.3, "opacity": (0.92, 1.0), "blur": 0.6, "dry": 0.0006,
             "colours": [(15, 15, 20), (25, 35, 140), (120, 30, 140), (200, 40, 110), (0, 110, 120), (30, 120, 60)]},
-    "felt": {"share": 12, "nib": 1.5, "weight": 0.8, "opacity": (0.85, 1.0), "blur": 1.1, "dry": 0.003,
+    "felt": {"share": 12, "size": 1.05, "nib": 1.5, "weight": 0.8, "opacity": (0.85, 1.0), "blur": 1.1, "dry": 0.001,
              "colours": [(20, 20, 25), (30, 50, 160), (190, 30, 40), (30, 130, 60), (110, 40, 150), (230, 110, 20)]},
-    "marker": {"share": 4, "nib": 1.8, "weight": 1.0, "opacity": (0.9, 1.0), "blur": 1.0, "dry": 0.0,
+    "marker": {"share": 4, "size": 1.15, "nib": 1.7, "weight": 0.6, "opacity": (0.9, 1.0), "blur": 1.0, "dry": 0.0,
                "colours": [(20, 20, 25), (30, 60, 170), (200, 30, 40), (20, 140, 70), (150, 50, 170)]},
-    "pencil": {"share": 28, "nib": 0.9, "weight": -0.2, "opacity": (0.55, 0.85), "blur": 0.6, "dry": 0.0,
+    "pencil": {"share": 28, "nib": 0.9, "weight": -0.2, "opacity": (0.6, 0.9), "blur": 0.6, "dry": 0.0,
                "colours": [(75, 75, 80), (75, 75, 80), (85, 82, 80)]},
-    "crayon": {"share": 8, "nib": 1.9, "weight": 1.3, "opacity": (0.7, 0.95), "blur": 0.5, "dry": 0.0,
+    "crayon": {"share": 8, "size": 1.12, "nib": 1.9, "weight": 1.1, "opacity": (0.7, 0.95), "blur": 0.5, "dry": 0.0,
                "colours": [(210, 40, 40), (40, 90, 200), (40, 150, 60), (240, 140, 30), (140, 60, 170),
                            (60, 40, 30), (230, 80, 140)]},
 }
@@ -295,49 +301,35 @@ def draw_unit(layer, text, x, baseline, font, ink, writer, mess, rng, grain, cro
     return mirrored, fell_back, ink_box
 
 
-def scribble(d, x0, x1, y, rng, ink, h, style=None):
-    """Cross out x0..x1 around height y, in the writer's own way if style is given
-    (strike, double, loops or fill). Returns the page box (x0, y0, x1, y1) of its ink."""
-    drawn = []
+def cross_strokes(x0, x1, y, h, rng, style=None):
+    """Strokes that cross out x0..x1 around height y (the middle of the letters), in the
+    writer's own way if style is given: strike, double, loops or fill. Drawn by the
+    pen, so they wobble and carry the same ink as the writing."""
     style = style or rng.choice(["strike", "double", "loops"])
-    if style == "fill":
-        # scribbled over until the word is a dark mass: tight zigzags, three passes
-        for _ in range(3):
-            pts, x, up = [], x0 - rng.uniform(0, 6), rng.random() < 0.5
-            while x < x1 + 4:
-                pts.append((x, y + (-1 if up else 1) * h * rng.uniform(0.5, 0.8) + rng.uniform(-3, 3)))
-                x += rng.uniform(2.5, 6)
-                up = not up
-            width = rng.randint(3, 5)
-            d.line(pts, fill=ink, width=width, joint="curve")
-            drawn.append((pts, width))
-        style = None
+    strokes = []
     if style in ("strike", "double"):
+        # through the letters' middle: a line low enough to read as an underline would mislead
         for k in range(1 if style == "strike" else 2):
-            yy = y + rng.uniform(-h * 0.3, h * 0.3) + k * h * 0.5
-            pts = [(x0 - rng.uniform(0, 10), yy + rng.uniform(-4, 4)),
-                   ((x0 + x1) / 2, yy + rng.uniform(-3, 3)),
-                   (x1 + rng.uniform(0, 12), yy + rng.uniform(-6, 6))]
-            width = rng.randint(3, 5)
-            d.line(pts, fill=ink, width=width, joint="curve")
-            drawn.append((pts, width))
-    elif style == "loops":
-        # back-and-forth loops, two uneven passes
-        for _ in range(2):
-            pts = []
-            x = x0 - rng.uniform(0, 8)
-            up = rng.random() < 0.5
+            yy = y + rng.uniform(-0.15, 0.15) * h + (k - 0.5 * (style == "double")) * h * 0.4
+            xa, xb = x0 - rng.uniform(0, 10), x1 + rng.uniform(0, 12)
+            n = max(3, int((xb - xa) / 25))
+            xs = np.linspace(xa, xb, n)
+            ys = yy + np.linspace(rng.uniform(-4, 4), rng.uniform(-6, 6), n) + np.random.default_rng(
+                rng.randint(0, 2**31)).normal(0, 1.2, n)
+            strokes.append(np.stack([xs, ys], axis=1))
+    else:
+        # back-and-forth: loose loops in two passes, or tight zigzags until the word is a dark mass
+        fill = style == "fill"
+        for _ in range(3 if fill else 2):
+            pts, x, up = [], x0 - rng.uniform(0, 8), rng.random() < 0.5
             while x < x1 + 6:
-                pts.append((x, y + (-1 if up else 1) * h * rng.uniform(0.4, 1.1) + rng.uniform(-4, 4)))
-                x += rng.uniform(4, 14)
+                amp = rng.uniform(0.35, 0.9) if fill else rng.uniform(0.4, 1.1)
+                pts.append((x, y + (-1 if up else 1) * h * amp + rng.uniform(-3, 3)))
+                x += h * rng.uniform(0.12, 0.3) if fill else rng.uniform(4, 14)
                 up = not up
-            width = rng.randint(2, 4)
-            d.line(pts, fill=ink, width=width, joint="curve")
-            drawn.append((pts, width))
-    xs = [px for pts, _ in drawn for px, _ in pts]
-    ys = [py for pts, _ in drawn for _, py in pts]
-    pad = max(w for _, w in drawn)
-    return min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad
+            if len(pts) > 1:
+                strokes.append(np.array(pts, np.float64))
+    return strokes
 
 
 # ---------------------------------------------------------------- the letter
@@ -433,13 +425,16 @@ def pad_box(box, pad):
 def write_text(lines, font_path, script, paper, pen, writer, rng):
     """Draw the letter onto a transparent layer. Raises LayoutOverflow if it runs off the page."""
     gap, top = paper["line_gap"], paper["top"]
-    text_height = gap * rng.uniform(0.6, 0.85) * SCRIPT_HEIGHT.get(script, 1.0)
+    kind = pen_kind(pen)
+    text_height = gap * min(0.9, rng.uniform(0.6, 0.85) * kind.get("size", 1.0)) * SCRIPT_HEIGHT.get(script, 1.0)
     base_size, _ = font_sizes(font_path, script, text_height)
     base_font = get_font(font_path, base_size)
     xh = base_font.extent(MID_CHAR.get(script, "x"))[0]
     space = base_font.advance(" ") or base_size * 0.3
-    kind = pen_kind(pen)
+    # a wide nib spreads ink past each letter's advance: words need more room to stay apart
+    space += 0.6 * writer["pen"]["nib"] * pen_kind(pen)["nib"] * base_size / 100
     grain = ink_grain(pen["type"], rng)
+    insert_scale = min(0.7, INSERT_SCALE * kind.get("size", 1.0) ** 2)
     # the hand as this pen draws it: a marker's line is wider than a ballpoint's
     hand = {**HAND_DEFAULTS, **writer}
     hand["weight"] = writer["weight"] + kind["weight"]
@@ -548,7 +543,7 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
                 measured = [(t, crossed, *measure(t, mess)) for t, crossed in piece]
                 width = sum(m[3] for m in measured)
                 last = k == len(pieces) - 1
-                gap_after = space * max(0.35, rng.gauss(hand["gap_mean"], hand["gap_sd"])) \
+                gap_after = space * max(0.55, rng.gauss(hand["gap_mean"], hand["gap_sd"])) \
                     if word["space_after"] and last else 0.0
                 text = "".join(m[0] for m in measured)
                 # closing punctuation never starts a line (。 、 ! ? ...): it hangs into the margin
@@ -565,8 +560,8 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
                     under = under.upper() if real.isupper() else under
                     path, _, dsize = measured[i][4]
                     item["over"] = {i: (path if covers(path, under) else font_for(under), under, dsize)}
-                elif fix == "caret":
-                    item["caret"] = True                 # left out, then squeezed in above the line
+                elif fix == "caret" and len(measured) <= 5:
+                    item["caret"] = True                 # left out, then squeezed in above the line (short words only)
                 if fix and fix != "false_start":      # that one is recorded on the crossed-out item
                     item["fix"] = fix
                 place(item)
@@ -591,10 +586,10 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
         a shake (or a scribble on scrap paper) brings it back."""
         if flow["left"] > 0:
             flow["left"] -= 1
-            flow["flow"] = max(0.5, flow["flow"] - flow["step"])
+            flow["flow"] = max(hand["dry_floor"], flow["flow"] - flow["step"])
         elif flow["flow"] < 1:
             flow["flow"] = 1.0
-        elif kind["dry"] and rng.random() < kind["dry"]:
+        elif kind["dry"] and hand["dry_rate"] and rng.random() < kind["dry"] * hand["dry_rate"]:
             flow["left"], flow["step"] = rng.randint(3, 12), rng.uniform(0.04, 0.12)
             flow["spells"] += 1
 
@@ -603,15 +598,16 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
         scale shrinks them (an insertion), sq narrows them (crammed in), over draws a wrong
         letter under some. Returns (x after the last unit, page box of all the ink)."""
         box = [math.inf, math.inf, -math.inf, -math.inf]
-        draw = ImageDraw.Draw(target)
         cross_start = None
         for k, (text, crossed, size, adv, form) in enumerate(units + [("", False, 0, 0.0, None)]):
             if crossed and cross_start is None:
                 cross_start = x
             if not crossed and cross_start is not None:
                 mid = base_at((cross_start + x) / 2) - xh / 2
-                box = union(box, scribble(draw, cross_start, x, mid, rng, pen["colour"] + (235,), xh * 0.8,
-                                          hand["cross_style"]))
+                sb = marks.draw_strokes(target, cross_strokes(cross_start, x, mid, xh * 0.8, rng, hand["cross_style"]),
+                                        0, 0, base_size, hand["pen"], ink_now(), rng, grain)
+                if sb:
+                    box = union(box, sb)
                 cross_start = None
             if not text:
                 break
@@ -621,13 +617,20 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
             if over and k in over:
                 upath, udrawn, usize = over[k]
                 _, _, ub = draw_unit(target, udrawn, x, y, get_font(upath, max(8, int(round(usize * scale)))),
-                                     ink_now(), hand, mess, rng, grain, sx_scale=sq)
+                                     ink_now(0.75), hand, mess, rng, grain, sx_scale=sq)
                 if ub:
                     box = union(box, ub)
             skips = 1.0 * (1 - flow["flow"]) if pen["type"] in ("ballpoint", "pen") else 0.0
             was_mirrored, fell_back, ink_box = draw_unit(
                 target, drawn, x, y, get_font(path, max(8, int(round(dsize * scale)))), ink_now(), hand, mess,
                 rng, grain, crossbar=text in forms["crossed"], sx_scale=sq, skips=skips)
+            if over and k in over:
+                # gone over again, firmly, so the right letter wins
+                _, _, rb = draw_unit(target, drawn, x + rng.uniform(-1, 1), y + rng.uniform(-1, 1),
+                                     get_font(path, max(8, int(round(dsize * scale)))), ink_now(), hand,
+                                     mess * 0.5, rng, grain, sx_scale=sq)
+                if rb:
+                    ink_box = union(ink_box, rb) if ink_box else rb
             if was_mirrored:
                 mirrored.append({"char": text, "word": where[0], "line": where[1]})
             stats["pen_fallbacks"] += fell_back
@@ -667,9 +670,9 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
                 # written small above the gap it belongs in, with a caret at the line
                 centre = x - g_prev / 2 if g_prev > 0 else x + g / 2
                 lift = 0.42 * gap
-                _, ibox = write_units(item["units"], centre - item["width"] * INSERT_SCALE / 2,
+                _, ibox = write_units(item["units"], centre - item["width"] * insert_scale / 2,
                                       lambda px: base_at(px) - lift, layer, mess, (item["text"], r),
-                                      scale=INSERT_SCALE, chars=word_chars)
+                                      scale=insert_scale, chars=word_chars)
                 cbox = marks.draw_strokes(layer, marks.caret(xh * 0.7, xh * 0.75), centre - xh * 0.35,
                                           base_at(centre) - xh * 0.55, base_size, hand["pen"], ink_now(), rng, grain)
                 for b in (ibox, cbox):
@@ -721,7 +724,7 @@ def write_text(lines, font_path, script, paper, pen, writer, rng):
         if r == last_row and not row["rtl"] and rng.random() < hand["signoff_p"]:
             # a heart or star after the last word
             k = rng.choice(["heart", "heart", "star", "smiley"])
-            strokes, w = marks.doodle_strokes(k, xh * rng.uniform(1.2, 1.8), rng)
+            strokes, w = marks.doodle_strokes(k, max(xh * rng.uniform(1.2, 1.8), 14 * hand["pen"]["nib"] * base_size / 100), rng)
             mb = marks.draw_strokes(layer, strokes, x + space * 0.8, base_at(x) - xh * 1.4, base_size,
                                     hand["pen"], ink_now(), rng, grain)
             if mb:
