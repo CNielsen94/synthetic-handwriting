@@ -31,6 +31,7 @@
     <label>Variation <input id="variation" type="range" min="0" max="2" step="0.05" value="1">
       <span id="variation-val">1</span> <label style="display:inline"><input type="checkbox" id="variation-use"> override profile</label></label>
     <label><input type="checkbox" id="photo"> photo (slower; off draws the flat page)</label>
+    <small>The photo.* settings only show in the picture when "photo" is ticked.</small>
   </div>
   <p>Tick a setting to fix it; unticked settings come from the profile.</p>
   <div id="controls"></div>
@@ -105,6 +106,16 @@ function display(spec, control) {
   return short(Number(control.value));
 }
 
+function sync(r, resolved) {
+  const s = r.spec;
+  if (s.kind === "slider") {
+    r.control.value = resolved;
+  } else if (s.kind === "select") {
+    const at = s.options.findIndex(o => JSON.stringify(o) === JSON.stringify(resolved));
+    if (at >= 0) r.control.value = at;
+  }
+}
+
 function value(r) {
   const s = r.spec;
   if (s.kind === "slider") return s.integer ? Math.round(Number(r.control.value)) : Number(r.control.value);
@@ -134,7 +145,9 @@ async function render() {
     $("resolved").textContent = JSON.stringify(out.resolved, null, 1);
     $("lines").textContent = out.lines.join("\n");
     for (const [name, r] of Object.entries(rows)) {
-      if (!r.use.checked && name in out.resolved) r.val.textContent = "(" + short(out.resolved[name]) + ")";
+      if (r.use.checked || !(name in out.resolved)) continue;
+      r.val.textContent = "(" + short(out.resolved[name]) + ")";
+      sync(r, out.resolved[name]);   // an unticked control shows the value in force, so ticking it does not jump
     }
     setStatus("Done.");
   } catch (e) {
@@ -148,8 +161,12 @@ $("save").addEventListener("click", async () => {
   const p = payload();
   const body = {name: $("save-name").value, extends: p.profile === "random" ? null : p.profile,
                 description: $("save-desc").value, settings: p.settings};
-  const resp = await fetch("/save", {method: "POST", body: JSON.stringify(body)});
-  const out = await resp.json();
+  let resp = await fetch("/save", {method: "POST", body: JSON.stringify(body)});
+  let out = await resp.json();
+  if (out.exists && body.name !== body.extends && confirm(out.error + "\n\nReplace it?")) {
+    resp = await fetch("/save", {method: "POST", body: JSON.stringify({...body, overwrite: true})});
+    out = await resp.json();
+  }
   $("save-status").textContent = out.error ? out.error : "Saved " + out.saved;
   if (!out.error) {
     const opt = document.createElement("option");

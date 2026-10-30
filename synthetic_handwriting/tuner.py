@@ -27,7 +27,8 @@ from .writing import PEN_KINDS
 
 HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tuner.html")
 _RENDER_LOCK = threading.Lock()  # cached FreeType faces are not thread-safe
-_BAD_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_. -]*$")
+_BAD_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_. -]*")
+MAX_BODY = 1_000_000
 
 
 def _colour_options(name):
@@ -105,7 +106,7 @@ def render_request(payload, font_dir, profiles):
 def save_request(payload, profiles_dir):
     try:
         name = payload.get("name")
-        if not isinstance(name, str) or not _BAD_NAME.match(name) or name.endswith("."):
+        if not isinstance(name, str) or not _BAD_NAME.fullmatch(name) or name.endswith("."):
             raise SettingsError(f"profile name {name!r} must be letters, digits, spaces, '_', '-' or '.', "
                                 "starting with a letter or digit, with no path separators")
         settings = payload.get("settings") or {}
@@ -114,17 +115,31 @@ def save_request(payload, profiles_dir):
         extends = payload.get("extends") or None
         if extends is not None and extends not in load_profiles([profiles_dir] if os.path.isdir(profiles_dir) else []):
             raise SettingsError(f"extends: unknown profile {extends!r}")
+        if name == extends:
+            raise SettingsError(f"a profile cannot extend itself; save under a name other than {name!r}")
+        os.makedirs(profiles_dir, exist_ok=True)
+        path = os.path.join(profiles_dir, name + ".json")
+        if payload.get("overwrite") is not True and (os.path.exists(path) or name in load_profiles()):
+            return {"error": f"{name!r} is already a profile (saved or built in); set overwrite to replace it",
+                    "exists": True}
         body = {"description": str(payload.get("description") or ""), "settings": settings}
         if extends:
             body = {"extends": extends, **body}
-        os.makedirs(profiles_dir, exist_ok=True)
-        path = os.path.join(profiles_dir, name + ".json")
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(body, fh, indent=2)
             fh.write("\n")
         return {"saved": path}
     except Exception as exc:
         return _error(exc)
+
+
+def allowed_request(headers, port):
+    """True for a request addressed to this local server from its own page (or from no browser)."""
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    if headers.get("Host") not in hosts:
+        return False
+    origin = headers.get("Origin")
+    return origin is None or origin in {f"http://{h}" for h in hosts}
 
 
 def make_handler(font_dir, profiles_dir):
@@ -160,8 +175,16 @@ def make_handler(font_dir, profiles_dir):
         def do_POST(self):
             if self.path not in ("/render", "/save"):
                 return self._send(404, b"not found", "text/plain")
+            if not allowed_request(self.headers, self.server.server_address[1]):
+                return self._send(403, b"forbidden", "text/plain")
             try:
-                payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self._json({"error": "bad request: Content-Length is not a number"}, 400)
+            if length > MAX_BODY:
+                return self._send(413, b"request too large", "text/plain")
+            try:
+                payload = json.loads(self.rfile.read(length) or b"{}")
                 if not isinstance(payload, dict):
                     raise ValueError("expected a JSON object")
             except ValueError as exc:
