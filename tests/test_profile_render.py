@@ -57,7 +57,7 @@ def test_unwritable_font_falls_back_and_says_so():
 def test_make_writer_keeps_its_keys():
     assert set(writing.make_writer(random.Random(1))) == {
         "mess", "slant", "sx", "sy", "weight", "spacing", "mirror_p", "retrace_p", "blob_p", "hand", "pen",
-        "letterforms", "gap_mean", "gap_sd", "size_drift", "size_trend", "cap_scale", "bounce", "squeeze",
+        "letterforms", "gap_mean", "gap_sd", "size", "size_drift", "size_trend", "cap_scale", "bounce", "squeeze",
         "fix_p", "cross_style", "underline_p", "doodles", "signoff_p", "dry_rate", "dry_floor"}
 
 

@@ -185,6 +185,7 @@ def make_record(i, profile, obj, model):
         "text": obj["text"],
         "writer": {"name": profile["name"], "age": profile["age"], "gender": profile["gender"]},
         "wishes": [w["label"] for w in profile["wishes"]],
+        "profile": "young_child" if profile["age"] < 8 else "child",
         # models sometimes copy the misspelling markup into this list; keep what is written
         "wishes_written": [plain(w) if isinstance(w, str) else w for w in obj["wishes_written"]],
         "mentions": obj.get("mentions", []),

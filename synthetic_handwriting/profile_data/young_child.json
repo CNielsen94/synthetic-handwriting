@@ -1,0 +1,19 @@
+{
+  "description": "A child of about 5 to 7: large, uneven letters, some written backwards, pencil or crayon.",
+  "settings": {
+    "hand.mess": {"range": [0.7, 1.0]},
+    "pen_hand.child_like": {"range": [0.8, 1.0]},
+    "hand.mirror_p": {"options": [0.04, 0.1]},
+    "letterforms.big_lower_p": {"options": [0.03, 0.08]},
+    "spacing.gap_mean": {"range": [1.4, 2.2]},
+    "spacing.size_drift": {"options": [0.06, 0.09]},
+    "spacing.bounce": {"range": [1.2, 2.0]},
+    "habits.fix_p": {"options": [0.025, 0.05]},
+    "habits.doodles": {"options": [1, 2, 3]},
+    "habits.signoff_p": 0.4,
+    "pen.kind": {"options": ["pencil", "crayon", "felt", "ballpoint"], "weights": [40, 25, 20, 15]},
+    "font.name": {"options": ["Schoolbell-Regular.ttf", "ShortStack-Regular.ttf", "PatrickHand-Regular.ttf", "GochiHand-Regular.ttf", "IndieFlower-Regular.ttf", "PlaypenSans.ttf"]},
+    "spacing.size": {"range": [0.8, 0.95]},
+    "page.paper.line_gap": {"range": [100, 125]}
+  }
+}

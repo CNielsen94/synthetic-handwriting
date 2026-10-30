@@ -47,7 +47,7 @@ def bilinear(src, u, v):
 
 PEN_HAND_KEYS = ("wobble", "tremor", "overshoot", "nib", "speed_width", "pressure", "rounding",
                  "attack", "release", "child_like")
-LETTERFORM_SPACING = ("gap_mean", "gap_sd", "size_drift", "size_trend", "cap_scale", "bounce", "squeeze")
+LETTERFORM_SPACING = ("gap_mean", "gap_sd", "size", "size_drift", "size_trend", "cap_scale", "bounce", "squeeze")
 HABITS = ("fix_p", "cross_style", "underline_p", "doodles", "signoff_p")
 HAND_KEYS = ("mess", "slant", "sx", "sy", "weight", "spacing", "mirror_p", "retrace_p", "blob_p", "hand")
 
@@ -420,7 +420,9 @@ def write_text(lines, font_path, script, paper, pen, writer, rng, marks_rng=None
     marks_rng = rng if marks_rng is None else marks_rng
     gap, top = paper["line_gap"], paper["top"]
     kind = pen_kind(pen)
-    text_height = gap * min(0.9, rng.uniform(0.6, 0.85) * kind.get("size", 1.0)) * SCRIPT_HEIGHT.get(script, 1.0)
+    drawn = rng.uniform(0.6, 0.85)                          # drawn either way, so the stream stays aligned
+    size = writer.get("size", drawn)
+    text_height = gap * min(0.95, size * kind.get("size", 1.0)) * SCRIPT_HEIGHT.get(script, 1.0)
     base_size, _ = font_sizes(font_path, script, text_height)
     base_font = get_font(font_path, base_size)
     xh = base_font.extent(MID_CHAR.get(script, "x"))[0]

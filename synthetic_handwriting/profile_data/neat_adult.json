@@ -1,0 +1,17 @@
+{
+  "description": "A careful adult: even, upright letters and steady lines, ballpoint or gel pen.",
+  "settings": {
+    "hand.mess": {"range": [0.1, 0.3]},
+    "pen_hand.child_like": {"range": [0, 0.1]},
+    "pen_hand.tremor": {"range": [0, 0.15]},
+    "hand.mirror_p": 0,
+    "hand.slant": {"range": [-2, 3]},
+    "letterforms.big_lower_p": 0,
+    "habits.fix_p": {"options": [0, 0.01]},
+    "habits.doodles": 0,
+    "habits.signoff_p": 0,
+    "pen.kind": {"options": ["ballpoint", "gel", "felt"], "weights": [60, 30, 10]},
+    "font.name": {"options": ["Caveat.ttf", "Kalam-Regular.ttf", "ReenieBeanie.ttf", "TheGirlNextDoor.ttf", "WaitingfortheSunrise.ttf", "Mynerve-Regular.ttf", "ShadowsIntoLight.ttf", "CoveredByYourGrace.ttf"]},
+    "spacing.size": {"range": [0.55, 0.75]}
+  }
+}

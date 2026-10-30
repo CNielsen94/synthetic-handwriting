@@ -177,3 +177,28 @@ def test_malformed_files_raise_settings_error_naming_source(tmp_path, kind):
     (tmp_path / "bad.json").write_text(text)
     with pytest.raises(SettingsError, match="bad.json"):
         P.load_profiles([tmp_path])
+
+
+STARTERS = ["young_child", "child", "teenager", "neat_adult", "hurried_adult", "elderly"]
+
+
+def _means(name, setting, n=40):
+    from synthetic_handwriting.settings import resolve
+    specs, _ = P.profile_specs(name, P.load_profiles())
+    return sum(resolve(specs, 1.0, f"s{i}")[setting] for i in range(n)) / n
+
+
+def test_starter_profiles_load_and_resolve():
+    from synthetic_handwriting.settings import resolve
+    profs = P.load_profiles()
+    for name in STARTERS:
+        assert profs[name]["description"].strip()
+        specs, _ = P.profile_specs(name, profs)
+        resolve(specs, 1.0, "seed")
+
+
+def test_starter_profiles_differ_where_they_should():
+    mess = {n: _means(n, "hand.mess") for n in ("young_child", "child", "neat_adult")}
+    assert mess["young_child"] > mess["child"] > mess["neat_adult"]
+    assert _means("elderly", "pen_hand.tremor") > _means("neat_adult", "pen_hand.tremor") + 0.4
+    assert _means("hurried_adult", "hand.mirror_p") == 0

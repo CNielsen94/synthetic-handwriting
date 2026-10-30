@@ -281,3 +281,10 @@ def test_generate_from_compiled_profiles(tmp_path):
     loaded = generate.load_profiles(str(prof))
     assert sorted(loaded) == [0, 1, 2, 3, 4]
     assert loaded[2] == profiles.profile_for("0", 2, {"en": 1.0})
+
+
+def test_santa_records_name_a_profile_by_age():
+    young = {**PROFILE, "age": 6}
+    older = {**PROFILE, "age": 9}
+    assert generate.make_record(0, young, GOOD, "m")["profile"] == "young_child"
+    assert generate.make_record(0, older, GOOD, "m")["profile"] == "child"

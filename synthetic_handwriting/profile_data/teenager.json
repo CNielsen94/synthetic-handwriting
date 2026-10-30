@@ -1,0 +1,13 @@
+{
+  "description": "A teenager: quick, personal handwriting with some mess, gel or ballpoint pen.",
+  "settings": {
+    "hand.mess": {"range": [0.3, 0.6]},
+    "pen_hand.child_like": {"range": [0.2, 0.4]},
+    "hand.mirror_p": 0,
+    "pen.kind": {"options": ["gel", "ballpoint", "felt"], "weights": [40, 45, 15]},
+    "habits.underline_p": {"options": [0.015, 0.04]},
+    "habits.doodles": {"options": [0, 1, 2]},
+    "font.name": {"options": ["GloriaHallelujah.ttf", "IndieFlower-Regular.ttf", "ShadowsIntoLight.ttf", "PatrickHand-Regular.ttf", "CoveredByYourGrace.ttf", "Caveat.ttf", "TheGirlNextDoor.ttf", "Neucha.ttf"]},
+    "spacing.size": {"range": [0.58, 0.78]}
+  }
+}

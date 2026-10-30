@@ -1,0 +1,17 @@
+{
+  "description": "An elderly writer: shaky, wobbly lines and wide gaps, ballpoint on slightly aged paper.",
+  "extends": "neat_adult",
+  "settings": {
+    "pen_hand.tremor": {"range": [0.8, 1.0]},
+    "pen_hand.wobble": {"range": [0.45, 0.7]},
+    "hand.mess": {"range": [0.3, 0.6]},
+    "spacing.gap_mean": {"range": [1.3, 1.9]},
+    "hand.weight": {"range": [-0.4, 0.8]},
+    "pen.kind": {"options": ["ballpoint", "felt", "pencil"], "weights": [70, 20, 10]},
+    "page.texture.aged_p": 0.8,
+    "font.name": {"options": ["Caveat.ttf", "Kalam-Regular.ttf", "Mynerve-Regular.ttf", "WaitingfortheSunrise.ttf", "CoveredByYourGrace.ttf"]},
+    "spacing.size": {"range": [0.65, 0.85]},
+    "spacing.bounce": {"range": [1.2, 2.0]},
+    "spacing.size_drift": {"options": [0.03, 0.06]}
+  }
+}

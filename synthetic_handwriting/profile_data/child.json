@@ -1,0 +1,13 @@
+{
+  "description": "A child of about 8 to 10: round, fairly even letters, still a little uneven, pencil or pen.",
+  "settings": {
+    "hand.mess": {"range": [0.4, 0.8]},
+    "pen_hand.child_like": {"range": [0.5, 0.8]},
+    "hand.mirror_p": {"options": [0, 0.04], "weights": [3, 1]},
+    "pen.kind": {"options": ["pencil", "ballpoint", "gel", "felt"], "weights": [40, 25, 20, 15]},
+    "habits.doodles": {"options": [0, 1, 2]},
+    "font.name": {"options": ["Schoolbell-Regular.ttf", "ShortStack-Regular.ttf", "PatrickHand-Regular.ttf", "GochiHand-Regular.ttf", "IndieFlower-Regular.ttf", "PlaypenSans.ttf", "Neucha.ttf", "ArchitectsDaughter-Regular.ttf"]},
+    "spacing.size": {"range": [0.72, 0.88]},
+    "page.paper.line_gap": {"range": [92, 110]}
+  }
+}
