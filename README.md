@@ -78,7 +78,13 @@ Markup inside `text`:
 - `labels/<id>_<variant>.json`: `transcription`, `transcription_with_deletions`,
   `intended_text`, `spelling_errors`, `labels` (your fields), and `render`
   (seed, font, paper, pen, the writer's hand, mirrored letters, stains,
-  edges, texture, wrinkles, folds, camera settings, page corners in the photo)
+  edges, texture, wrinkles, folds, camera settings, page corners in the photo,
+  the writer profile and every setting it resolved to). Each line in
+  `render.lines` has its text (also with deletions as `~~...~~`), a page box,
+  a photo quad, and the same for every word and every character.
+  `render.corrections` lists the writer's own corrections (false starts,
+  overwritten letters, words squeezed in above the line, rubbed-out ghosts)
+  and `render.marks` the doodles and underlines, each with its box.
 - `manifest.jsonl`: one row per render, including failures and their reason
 
 `--lines DIR` also cuts every line out twice (from the flat page and from the
@@ -96,14 +102,39 @@ are skipped on a rerun, so an interrupted batch resumes with the same command.
 ## Writer profiles
 
 A writer profile is a JSON file that fixes some of the settings a page draws
-from (how messy the hand is, the pen, the paper) and leaves the rest random.
-Six ship with the package: `young_child`, `child`, `teenager`, `neat_adult`,
-`hurried_adult` and `elderly`.
+from (how messy the hand is, its size and slant, the font, the pen, the
+paper) and leaves the rest random. Six ship with the package: `young_child`,
+`child`, `teenager`, `neat_adult`, `hurried_adult` and `elderly`. Here they
+write the same letter; each column is one seed, so the paper and stains match
+and only the writer changes:
+
+![The six starter profiles writing the same letter](docs/images/profiles.jpg)
+
+A profile only names what makes that writer distinct, and can build on
+another one:
+
+```json
+{
+  "description": "A tired adult: bigger, heavier, a little untidy.",
+  "extends": "neat_adult",
+  "settings": {
+    "hand.mess": {"range": [0.4, 0.7]},
+    "hand.weight": 1.0,
+    "spacing.size": {"range": [0.7, 0.85]},
+    "pen.kind": {"options": ["felt", "ballpoint"], "weights": [2, 1]}
+  }
+}
+```
 
 ```bash
-uv run python -m synthetic_handwriting.batch examples/santa_letters.jsonl out/demo --mix neat_adult:70,teenager:30
 uv run python -m synthetic_handwriting.preview --profile child --profile elderly --seeds 4 --out sheet.jpg
+uv run python -m synthetic_handwriting.batch examples/santa_letters.jsonl out/demo --mix neat_adult:70,teenager:30
+uv run python -m synthetic_handwriting.tuner        # sliders in the browser, saves profiles
 ```
+
+`preview` draws a contact sheet (profiles by seeds) for tuning by eye;
+`tuner` is a local page with a slider for every setting that redraws a page
+as you change them and saves what you settle on as a profile.
 
 Batch flags for profiles:
 
@@ -126,7 +157,15 @@ and the full settings reference, is in [docs/profiles.md](docs/profiles.md).
 Each page gets one writer's hand (messiness, slant, letter width, pen
 pressure, spacing, how often letters are mirrored), and every character is
 deformed separately within it, so no two copies of a letter match. Writing
-gets messier down the page. Then: lined, squared or plain paper with fibres
+gets messier down the page. A writer settles on their own letterforms (some
+borrowed from a second font, a crossed 7, a capital-sized s), spaces words
+their own way, lets letters grow and shrink along a row, and crams the last
+word in rather than start a new line. They correct themselves: a false start
+crossed out in their own style, a wrong letter written over, a forgotten word
+squeezed in above the line with a caret, a pencil word rubbed out and
+rewritten over its ghost. The pen is a ballpoint (which can run dry for a few
+letters), gel, felt tip, marker, pencil or crayon, and some writers add
+doodles, underlines or a heart after their name. Then: lined, squared or plain paper with fibres
 and grain, sometimes yellowed from the edges with foxing spots; pen or
 pencil, which may bleed into cheap paper; coffee rings, splashes, water
 marks, fingerprints and eraser smears, all built from noise so none comes
@@ -293,9 +332,17 @@ language, pen, messiness, paper and camera.
 
 ```
 synthetic_handwriting/
-  batch.py      JSONL -> images + labels (parallel, resumable)
+  batch.py      JSONL -> images + labels (parallel, resumable; --profile, --mix)
   markup.py     ~~ ~~ and {|} markup, ground-truth texts
-  writing.py    the writer's hand: row layout (incl. RTL), per-glyph deformation
+  settings.py   every variation setting: default, valid range, per-setting random stream
+  profiles.py   writer profiles and mixes (JSON), which setting wins
+  profile_data/ the starter profiles
+  preview.py    contact sheets of profiles x seeds
+  tuner.py      local slider page (tuner.html) for tuning and saving profiles
+  writing.py    the writer's hand: row layout (incl. RTL), per-glyph deformation,
+                spacing, corrections, pen kinds
+  letterforms.py the writer's own letter shapes (borrowed glyphs, crossed 7s)
+  marks.py      doodles, underlines, insertion carets
   pen/          the simulated pen: font skeletons, strokes, pressure
   render.py     paper, phone photo
   wear.py       stains, edges, texture, wrinkles, folds

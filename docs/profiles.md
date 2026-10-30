@@ -301,19 +301,26 @@ uv run python -m synthetic_handwriting.tuner
 ```
 
 The slider page is a small local web page for tuning a profile. It lists the
-settings with sliders, redraws a sheet of pages as you move them, and saves
+settings with sliders, redraws a page as you change them, and saves
 the result as a profile JSON file you can use with `--profiles-dir`.
 Open http://127.0.0.1:8765/ (the server listens on 127.0.0.1 only). Options:
 `--port`, `--font-dir` (default `fonts`) and `--profiles-dir` (default
 `./profiles`, where saved profiles are written and read from).
 
-Each setting has a "use profile value" tick. Ticking it fixes the setting at
-the slider or dropdown value; unticked settings come from the profile chosen
-at the top. The sheet redraws when you release a control, and a newer change
-cancels a render still running. Pages are flat by default; the photo box adds
-the camera. The resolved values of the last render are listed under the image.
+Each setting has a tick. Ticking it fixes the setting at the slider or
+dropdown value; unticked settings come from the profile chosen at the top,
+and their controls show the value the last page was drawn with, so ticking
+one keeps the page as it is until you move it. The page redraws when you
+release a control, and a newer change replaces a render still running. Pages
+are flat by default; the photo box adds the camera, and the `photo.*`
+settings only show on the page when it is ticked. The resolved values of the
+last render are listed under the image.
+
 "Save as profile" writes the ticked settings to `<profiles-dir>/<name>.json`
-with `extends` set to the chosen profile; it replaces a file of the same name.
+with `extends` set to the chosen profile. A profile cannot be saved under the
+name it extends. If the name is already taken, by a saved file or a starter
+profile, the page asks before replacing it (a saved profile with a starter's
+name replaces that starter wherever the folder is used).
 
 ## 10. Reproducing a page from its label
 
