@@ -114,6 +114,8 @@ def _entry(item, profiles, where):
     if not isinstance(item, dict):
         raise SettingsError(f"{where}: each mix entry must be a JSON object, got {item!r}")
     name = item.get("profile")
+    if not isinstance(name, str):
+        raise SettingsError(f"{where}: a mix entry's profile must be a name, got {name!r}")
     if name != "random" and name not in profiles:
         raise SettingsError(f"{where}: unknown profile {name!r}; known: {sorted(profiles)}")
     weight = item.get("weight", 1)
@@ -177,6 +179,10 @@ def plan_page(seed, profiles, profile=None, mix=None, record=None, overrides=Non
     The run variation argument beats the mix-level one.
     """
     record = record or {}
+    if not isinstance(record.get("settings", {}), dict):
+        raise SettingsError(f"record settings must be a JSON object, got {record['settings']!r}")
+    if record.get("profile") is not None and not isinstance(record["profile"], str):
+        raise SettingsError(f"record profile must be a name, got {record['profile']!r}")
     name, index, entry = profile, None, None
     if mix is not None:
         rng = stream(seed, "mix")

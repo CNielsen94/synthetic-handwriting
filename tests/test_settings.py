@@ -64,3 +64,9 @@ def test_pen_colour_follows_the_pen_kind():
 def test_bad_specs_are_rejected_with_a_useful_message(name, value, match):
     with pytest.raises(settings.SettingsError, match=match):
         settings.parse_spec(name, value)
+
+
+def test_tiny_variation_does_not_overflow_option_weights():
+    from synthetic_handwriting.settings import resolve
+    tiny = resolve({}, 0.001, 1)
+    assert tiny["pen.kind"] == resolve({}, 0, 1)["pen.kind"]

@@ -213,3 +213,19 @@ def test_docs_catalogue_matches_the_code():
     assert text.count(start) == 1 and text.count(end) == 1
     between = text.split(start)[1].split(end)[0]
     assert between.strip() == P.catalogue_markdown().strip()
+
+
+def test_plan_page_rejects_malformed_record_fields():
+    from synthetic_handwriting.profiles import load_profiles, plan_page
+    from synthetic_handwriting.settings import SettingsError
+    profiles = load_profiles()
+    for record in ({"settings": "x"}, {"settings": ["a"]}, {"profile": 5}, {"profile": ["default"]}):
+        with pytest.raises(SettingsError):
+            plan_page("s", profiles, record=record)
+
+
+def test_mix_entry_profile_must_be_a_string():
+    from synthetic_handwriting.profiles import _entry, load_profiles
+    from synthetic_handwriting.settings import SettingsError
+    with pytest.raises(SettingsError):
+        _entry({"profile": ["default"]}, load_profiles(), "mix")

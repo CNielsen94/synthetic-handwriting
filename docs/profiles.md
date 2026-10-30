@@ -464,8 +464,8 @@ the allowed values or numeric limits.
 | page.wrinkles.level | options | {"options": ["flat", "light", "crumpled"], "weights": [45, 35, 20]} | flat, light, crumpled | How crumpled the sheet is. |
 | page.folds.horizontal_p | range | {"fixed": 0.75} | 0 to 1 | Chance of a horizontal fold line across the sheet. |
 | page.folds.vertical_p | range | {"fixed": 0.3} | 0 to 1 | Chance of a vertical fold line across the sheet. |
-| page.bleed.p | range | {"fixed": 0.5} | 0 to 1 | Chance that ink shows through from the back of the sheet. |
-| page.bleed.amount | range | {"range": [0.2, 1.0]} | 0 to 1.5 | How strongly the back of the sheet shows through; higher values show more. |
+| page.bleed.p | range | depends on other settings | 0 to 1 | Chance that ink shows through from the back of the sheet; always, by default, for felt tips. |
+| page.bleed.amount | range | depends on other settings | 0 to 1.5 | How strongly the back of the sheet shows through; higher values show more (felt tips soak into the paper more than a ballpoint does). |
 | photo.surface | options | {"options": ["wood", "laminate", "counter", "cloth", "carpet", "painted"], "weights": [30, 20, 12, 15, 10, 13]} | wood, laminate, counter, cloth, carpet, painted | The surface the sheet is photographed on. |
 | photo.clutter | options | {"fixed": false} | True, False | Whether loose objects such as pens and crumbs lie around the sheet. |
 | photo.scale | range | {"range": [0.74, 0.88]} | 0.4 to 0.98 | How much of the photo the sheet fills; higher values bring the camera closer. |

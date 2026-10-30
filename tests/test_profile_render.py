@@ -95,3 +95,11 @@ def test_writing_size_follows_the_setting_and_keeps_the_thick_pen_cap():
     assert font_size(0.85, "ballpoint") > font_size(0.6, "ballpoint")
     # a marker writes bigger, but never past 0.9 of the line gap, as before profiles existed
     assert font_size(0.8, "marker") == font_size(0.95, "marker")
+
+
+@needs_fonts
+def test_felt_pen_bleed_follows_an_explicit_setting():
+    _, meta = draw(3, camera=False, settings={"pen.kind": "felt", "page.bleed.p": 0})
+    assert meta["pen"]["type"] == "felt" and meta["ink_bleed"] == 0
+    _, meta = draw(3, camera=False, settings={"pen.kind": "felt"})
+    assert meta["ink_bleed"] != 0

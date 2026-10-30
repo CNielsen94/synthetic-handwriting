@@ -162,3 +162,33 @@ def test_bad_run_arguments_fail_before_rendering(tmp_path, kwargs):
         batch.run(src, str(out), FONTS, workers=1, **kwargs)
     images = out / "images"
     assert not images.exists() or not list(images.iterdir())
+
+
+@needs_fonts
+def test_batch_survives_malformed_record_fields(tmp_path):
+    src = _records(tmp_path, [{"id": "x", "text": "hi", "settings": "x"},
+                              {"id": "y", "text": "hi", "profile": 5},
+                              {"id": "good", "text": "Dear Grandma"}])
+    out = tmp_path / "out"
+    batch.run(src, str(out), FONTS, workers=1, seed="m")
+    rows = {r["id"]: r["status"] for r in map(json.loads, (out / "manifest.jsonl").read_text().splitlines())}
+    assert rows == {"x": "error", "y": "error", "good": "ok"}
+
+
+@needs_fonts
+def test_batch_cli_profile_and_overrides_end_to_end_with_resume(tmp_path):
+    src = _records(tmp_path, [{"id": "a", "text": "Dear Grandma"}, {"id": "b", "text": "Dear Grandpa"}])
+    out, lines = tmp_path / "out", tmp_path / "lines"
+    argv = [src, str(out), "--fonts", FONTS, "--workers", "1", "--profile", "young_child",
+            "--set", "pen.kind=marker", "--lines", str(lines)]
+    assert batch.main(argv) == 0
+    for rid in ("a", "b"):
+        render = json.loads((out / "labels" / f"{rid}_0.json").read_text())["render"]
+        assert render["profile"]["name"] == "young_child"
+        assert render["pen"]["type"] == "marker"
+    rows = [json.loads(line) for line in (lines / "lines.jsonl").read_text().splitlines()]
+    assert rows and all(r["profile"] == "young_child" for r in rows)
+    first = (out / "manifest.jsonl").read_text()
+    assert batch.main(argv) == 0
+    assert (out / "manifest.jsonl").read_text() == first      # skipped rows are not logged: nothing re-rendered
+    assert batch.main([src, str(tmp_path / "out2"), "--fonts", FONTS, "--workers", "1", "--set", "hand.mesy=1"]) == 2

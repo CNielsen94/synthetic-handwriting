@@ -253,11 +253,9 @@ def render_letter(letter, font_dir, rng, keep_page=False, hand=None, font=None, 
             continue
     else:
         raise LayoutOverflow("letter does not fit on one page even at the smallest writing size")
-    # felt tips soak into the paper more than a ballpoint does
+    # felt tips soak in more: their defaults for the two bleed settings are higher (see settings.py)
     bleed_rng = stream(base, "bleed")
     amount = values["page.bleed.amount"] if bleed_rng.random() < values["page.bleed.p"] else 0.0
-    if pen["type"] == "felt":
-        amount = round(bleed_rng.uniform(0.6, 1.0), 3)
     ink, bleed = bleed_ink(ink, bleed_rng, amount)
     page = paper_img.copy()
     page.alpha_composite(ink)

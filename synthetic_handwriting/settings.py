@@ -202,10 +202,11 @@ CATALOGUE = dict([
        doc="Chance of a horizontal fold line across the sheet."),
     _s("page.folds.vertical_p", "range", _fixed(0.3), hard=_UNIT,
        doc="Chance of a vertical fold line across the sheet."),
-    _s("page.bleed.p", "range", _fixed(0.5), hard=_UNIT,
-       doc="Chance that ink shows through from the back of the sheet."),
-    _s("page.bleed.amount", "range", _range(0.2, 1.0), hard=(0, 1.5),
-       doc="How strongly the back of the sheet shows through; higher values show more."),
+    _s("page.bleed.p", "range", lambda values: _fixed(1.0) if values["pen.kind"] == "felt" else _fixed(0.5),
+       hard=_UNIT, doc="Chance that ink shows through from the back of the sheet; always, by default, for felt tips."),
+    _s("page.bleed.amount", "range", lambda values: _range(0.6, 1.0) if values["pen.kind"] == "felt" else _range(0.2, 1.0),
+       hard=(0, 1.5), doc="How strongly the back of the sheet shows through; higher values show more (felt tips soak "
+                          "into the paper more than a ballpoint does)."),
     _s("photo.surface", "options", _from_table(SURFACES), allowed=tuple(SURFACES),
        doc="The surface the sheet is photographed on."),
     _s("photo.clutter", "options", _fixed(False), allowed=_BOOL,
@@ -351,7 +352,8 @@ def _draw(setting, spec, variation, rng):
         return value
     if variation == 0:
         return centre(spec)
-    weights = [w ** (1 / variation) for w in spec["weights"]]
+    top = max(spec["weights"])
+    weights = [(w / top) ** (1 / variation) for w in spec["weights"]]
     return rng.choices(spec["options"], weights=weights)[0]
 
 
