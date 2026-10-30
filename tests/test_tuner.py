@@ -50,3 +50,23 @@ def test_save_writes_a_loadable_profile(tmp_path):
     assert not (tmp_path.parent / "x.json").exists()
     assert "error" in tuner.save_request({"name": "bad", "settings": {"hand.mesy": 1}}, str(tmp_path))
     assert not (tmp_path / "bad.json").exists()
+
+
+@needs_fonts
+def test_concurrent_renders_do_not_corrupt_each_other():
+    import threading
+    profiles = load_profiles()
+    results = []
+
+    def work(slant):
+        for n in range(3):
+            results.append(tuner.render_request({"profile": "default", "settings": {"hand.slant": slant + n},
+                                                 "text": "Hi Leo", "seed": f"c:{n}"}, FONTS, profiles))
+
+    threads = [threading.Thread(target=work, args=(s,)) for s in (-10, 5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(results) == 6
+    assert all("error" not in r for r in results), [r.get("error") for r in results]

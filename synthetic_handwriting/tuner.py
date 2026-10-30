@@ -15,6 +15,7 @@ import os
 import random
 import re
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .markup import parse
@@ -25,6 +26,7 @@ from .settings import CATALOGUE, PAPER_TINTS, SettingsError, _plain, parse_spec
 from .writing import PEN_KINDS
 
 HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tuner.html")
+_RENDER_LOCK = threading.Lock()  # cached FreeType faces are not thread-safe
 _BAD_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_. -]*$")
 
 
@@ -88,8 +90,9 @@ def render_request(payload, font_dir, profiles):
             raise SettingsError(f"variation must be a number of at least 0, got {variation!r}")
         text = payload.get("text") or DEFAULT_TEXT
         seed = str(payload.get("seed") or "tuner:0")
-        image, meta = render_letter(parse(text), font_dir, random.Random(seed), profile=profile, settings=settings,
-                                    variation=variation, profiles=profiles, camera=bool(payload.get("photo")))
+        with _RENDER_LOCK:
+            image, meta = render_letter(parse(text), font_dir, random.Random(seed), profile=profile, settings=settings,
+                                        variation=variation, profiles=profiles, camera=bool(payload.get("photo")))
         buf = io.BytesIO()
         image.convert("RGB").save(buf, "JPEG", quality=85)
         return {"image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii"),
@@ -130,11 +133,14 @@ def make_handler(font_dir, profiles_dir):
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, status, body, content_type):
-            self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the page aborted this request; nobody is waiting
 
         def _json(self, data, status=200):
             self._send(status, json.dumps(data).encode("utf-8"), "application/json")

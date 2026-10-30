@@ -94,9 +94,15 @@ function build(spec) {
   return row;
 }
 
+function short(v) {
+  if (typeof v === "number") return String(Math.round(v * 1000) / 1000);
+  if (Array.isArray(v)) return "[" + v.map(short).join(",") + "]";
+  return String(v);
+}
+
 function display(spec, control) {
-  if (spec.kind === "select") return JSON.stringify(spec.options[control.value]).replace(/"/g, "");
-  return control.value;
+  if (spec.kind === "select") return short(spec.options[control.value]);
+  return short(Number(control.value));
 }
 
 function value(r) {
@@ -128,7 +134,7 @@ async function render() {
     $("resolved").textContent = JSON.stringify(out.resolved, null, 1);
     $("lines").textContent = out.lines.join("\n");
     for (const [name, r] of Object.entries(rows)) {
-      if (!r.use.checked && name in out.resolved) r.val.textContent = "(" + JSON.stringify(out.resolved[name]).replace(/"/g, "") + ")";
+      if (!r.use.checked && name in out.resolved) r.val.textContent = "(" + short(out.resolved[name]) + ")";
     }
     setStatus("Done.");
   } catch (e) {
