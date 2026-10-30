@@ -79,3 +79,19 @@ def test_camera_change_leaves_the_page_alone():
     _, _, flat = draw(4, keep_page=True, settings={"photo.rotation": 0})
     _, _, tilted = draw(4, keep_page=True, settings={"photo.rotation": 5})
     assert np.array_equal(np.asarray(flat), np.asarray(tilted))
+
+
+def test_writing_size_follows_the_setting_and_keeps_the_thick_pen_cap():
+    paper = {"kind": "lined", "line_gap": 88, "top": 230, "tint": (250, 250, 250), "torn_edge": False}
+    letter = markup.parse("Dear Grandma,\nplease a kite")
+
+    def font_size(size, kind):
+        rng = random.Random(3)
+        w = writing.make_writer(rng)
+        w["size"] = size
+        _, meta = writing.write_text(letter.lines, os.path.join(FONTS, "Kalam-Regular.ttf"), "latin", paper,
+                                     {"type": kind, "colour": (20, 20, 25)}, w, rng)
+        return meta["font_size"]
+    assert font_size(0.85, "ballpoint") > font_size(0.6, "ballpoint")
+    # a marker writes bigger, but never past 0.9 of the line gap, as before profiles existed
+    assert font_size(0.8, "marker") == font_size(0.95, "marker")
