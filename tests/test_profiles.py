@@ -202,3 +202,14 @@ def test_starter_profiles_differ_where_they_should():
     assert mess["young_child"] > mess["child"] > mess["neat_adult"]
     assert _means("elderly", "pen_hand.tremor") > _means("neat_adult", "pen_hand.tremor") + 0.4
     assert _means("hurried_adult", "hand.mirror_p") == 0
+
+
+def test_docs_catalogue_matches_the_code():
+    import os
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "profiles.md")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    start, end = "<!-- catalogue:start -->", "<!-- catalogue:end -->"
+    assert text.count(start) == 1 and text.count(end) == 1
+    between = text.split(start)[1].split(end)[0]
+    assert between.strip() == P.catalogue_markdown().strip()

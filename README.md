@@ -93,6 +93,34 @@ off by default; `render.camera.clutter` lists what was placed.
 camera. Renders are deterministic in `(--seed, id, variant)`; finished renders
 are skipped on a rerun, so an interrupted batch resumes with the same command.
 
+## Writer profiles
+
+A writer profile is a JSON file that fixes some of the settings a page draws
+from (how messy the hand is, the pen, the paper) and leaves the rest random.
+Six ship with the package: `young_child`, `child`, `teenager`, `neat_adult`,
+`hurried_adult` and `elderly`.
+
+```bash
+uv run python -m synthetic_handwriting.batch examples/santa_letters.jsonl out/demo --mix neat_adult:70,teenager:30
+uv run python -m synthetic_handwriting.preview --profile child --profile elderly --seeds 4 --out sheet.jpg
+```
+
+Batch flags for profiles:
+
+| flag | meaning |
+|---|---|
+| `--profile NAME` | write every page with this profile |
+| `--mix SPEC` | pick a profile per page by weight: `a:30,b:70`, or a JSON file (not with `--profile`) |
+| `--random-share X` | share of pages (0 to 1) drawn with no profile, with `--mix` |
+| `--variation X` | how far each page strays from its profile (1 is the profile as written, 0 its midpoint) |
+| `--profiles-dir DIR` | extra folder of profile files (repeatable) |
+| `--set NAME=VALUE` | fix a setting on every page (repeatable) |
+
+A record in the input can also carry its own `"profile"` and `"settings"`.
+The profile used, and every resolved setting, is in each label under
+`render.profile`. The guide, with mixes, variation, tuning, reproducing a page
+and the full settings reference, is in [docs/profiles.md](docs/profiles.md).
+
 ## What makes it look real
 
 Each page gets one writer's hand (messiness, slant, letter width, pen
