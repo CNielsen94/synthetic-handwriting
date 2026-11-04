@@ -360,7 +360,7 @@ setting changed, because each setting draws from its own random stream.
 
 ## 11. The starter profiles
 
-Six profiles ship with the package, tuned on preview sheets. Each sheet below
+Seven profiles ship with the package, tuned on preview sheets. Each sheet below
 shows one profile, with four seeds as columns.
 
 | profile | extends | description |
@@ -371,8 +371,9 @@ shows one profile, with four seeds as columns.
 | `neat_adult` | | A careful adult: even, upright letters and steady lines, ballpoint or gel pen. |
 | `hurried_adult` | `neat_adult` | An adult writing in a hurry: leaning, fast, joined-up letters with overshoots and a few corrections. |
 | `elderly` | `neat_adult` | An elderly writer: shaky, wobbly lines and wide gaps, ballpoint on slightly aged paper. |
+| `disguised_child` | `child` | An adult imitating a child: big, rounded print and childish letter shapes, but a steady line and suspiciously even spacing. |
 
-`default` is the seventh built-in: no settings, every catalogue default.
+`default` is the eighth built-in: no settings, every catalogue default.
 
 **young_child**
 
@@ -397,6 +398,10 @@ shows one profile, with four seeds as columns.
 **elderly**
 
 ![elderly](images/profiles/elderly.jpg)
+
+**disguised_child**
+
+![disguised_child](images/profiles/disguised_child.jpg)
 
 Print one with all its settings: `uv run python -m synthetic_handwriting.profiles show elderly`.
 

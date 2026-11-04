@@ -103,10 +103,11 @@ are skipped on a rerun, so an interrupted batch resumes with the same command.
 
 A writer profile is a JSON file that fixes some of the settings a page draws
 from (how messy the hand is, its size and slant, the font, the pen, the
-paper) and leaves the rest random. Six ship with the package: `young_child`,
-`child`, `teenager`, `neat_adult`, `hurried_adult` and `elderly`. Here they
-write the same letter; each column is one seed, so the paper and stains match
-and only the writer changes:
+paper) and leaves the rest random. Seven ship with the package: `young_child`,
+`child`, `teenager`, `neat_adult`, `hurried_adult`, `elderly` and
+`disguised_child`, an adult imitating a child. Here the first six write the
+same letter; each column is one seed, so the paper and stains match and only
+the writer changes:
 
 ![The six starter profiles writing the same letter](docs/images/profiles.jpg)
 
@@ -321,6 +322,30 @@ valid letters. A rejected reply stays pending, and its job file gets the
 validation problems as feedback for the next attempt. About 16k sub-agent
 tokens and 20-30 s per letter with Haiku.
 
+### Fake letters
+
+`fakes` mixes letters that aren't from children into a real set: adults trying
+to trick Santa, the Grinch sabotaging his operations, and Lord of the Rings
+elves making wishes. The amount and split are drawn at random and written only
+to the plan file, so whoever runs it can stay blind to them:
+
+```bash
+uv run python -m synthetic_handwriting.examples.santa.fakes plan --out plan.json --min MIN --max MAX
+uv run python -m synthetic_handwriting.examples.santa.fakes generate --plan plan.json --out fakes.jsonl \
+  --model nvidia/nemotron-3.5-super-vl:free --languages en:0.5,da:0.25,ar:0.25
+uv run python -m synthetic_handwriting.examples.santa.fakes merge --real letters.jsonl --fake fakes.jsonl \
+  --out mixed.jsonl --key answer_key.jsonl
+uv run python -m synthetic_handwriting.examples.santa.fakes hands --letters mixed.jsonl --key answer_key.jsonl \
+  --out mixed_hands.jsonl --key-out answer_key_hands.jsonl
+```
+
+- `merge` shuffles everything under opaque ids; only the answer key says which
+  letter is which
+- `hands` stops the handwriting giving the fakes away: some real letters get a
+  parent's or an older child's hand, and some adult fakes get `disguised_child`
+- to hand out a blind set, share the rendered `images/` folder only, since
+  `labels/` and `manifest.jsonl` describe the writer
+
 ### Difficulty baseline
 
 `evaluate` reads a stratified sample of rendered letters with a vision model
@@ -355,6 +380,7 @@ synthetic_handwriting/
     diversity.py  how varied a set of profiles or letters is
     generate.py   LLM -> JSONL
     jobqueue.py   the same, through Claude Code sub-agents (no API key)
+    fakes.py      letters not from children, blind merge, mixed hands
     evaluate.py   difficulty baseline with a vision model or Tesseract
     data/         names.csv, names_curated.csv, gifts.csv
 scripts/
