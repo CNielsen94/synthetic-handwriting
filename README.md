@@ -104,3 +104,7 @@ or letters is, `fakes` mixes in letters that were not written by children,
 model, and `jobqueue` writes the letters through Claude Code sub-agents when you
 have no API key. Each module's `--help` has the details. The name list comes
 from Wikidata (CC0); the gift catalogue was built by hand.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The fonts that `fonts fetch` downloads keep their own OFL or Apache licences.

@@ -3,6 +3,7 @@ name = "synthetic-handwriting"
 version = "0.1.0"
 description = "Synthetic handwriting: text to phone photos of handwritten pages, with ground truth"
 requires-python = ">=3.10"
+license = "MIT"
 dependencies = [
     "pillow>=10",
     "numpy>=1.26",
